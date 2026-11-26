@@ -1,0 +1,2 @@
+# .bat 은 CRLF 그대로 저장한다. LF 로 바뀌면 GitHub 에서 받은 파일의 goto/라벨이 깨질 수 있다.
+*.bat -text
