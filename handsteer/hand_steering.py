@@ -875,6 +875,7 @@ def main(tune=False, show_window=True):
         print("준비 완료. 게임 창을 클릭해 포커스를 준 뒤 핸들 자세를 잡아라. 종료는 q.")
         if not show_window:
             print("미리보기 창 없이 실행 중 — 게임 화면 모서리의 영상으로 확인하라. 종료는 Ctrl+C.")
+        shown = set()   # 한 번이라도 imshow 한 창 — 아직 안 띄운 창을 '닫혔다'로 오판하지 않게
         while True:
             idle = True
             for p in players:
@@ -883,6 +884,7 @@ def main(tune=False, show_window=True):
                     idle = False
                     if show_window:
                         cv2.imshow(f"{p.name} Camera", f)
+                        shown.add(p.name)
             if idle:
                 time.sleep(0.002)   # 새 프레임 대기 — 바쁜 대기로 코어를 태우지 않는다
             if show_window:
@@ -893,7 +895,7 @@ def main(tune=False, show_window=True):
                     handle_tune_key(k)
                 # 창을 X 로 닫았는지 확인한다. imshow 는 매 프레임 창을 다시 만들기 때문에
                 # 이 검사가 없으면 닫아도 곧바로 되살아난다.
-                if window_closed(players):
+                if window_closed([p for p in players if p.name in shown]):
                     print("창이 닫혀 종료한다.")
                     break
             else:
