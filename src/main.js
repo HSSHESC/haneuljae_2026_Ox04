@@ -5,12 +5,14 @@ import { TRACKS } from './tracks.js';
 import { loadAssets } from './assets.js';
 import { Track } from './track.js';
 import { Kart, collideKarts } from './kart.js';
+import { BoostTrail } from './boostTrail.js';
 import { InputManager } from './input.js';
 import { SplitView } from './view.js';
 import { ItemSystem } from './items.js';
 import { HUD } from './hud.js';
 import { AudioEngine } from './audio.js';
 import { SettingsMenu } from './settings.js';
+import { askNameAndSubmit } from './leaderboard.js';
 
 const SKY_COLOR = 0x8fc4ee;
 const KART_COLORS = [0xe03a3a, 0x3a72e0];
@@ -20,10 +22,28 @@ const COUNTDOWN_LENGTH = 4; // 3 → 2 → 1 → GO! (각 1초)
 const FINISH_FORCE_TIMEOUT = 15; // 첫 완주자 이후 나머지를 강제 DNF 처리하기까지 대기 시간(초)
 const RESULT_TIMEOUT = 30; // 결과 화면 자동 복귀(초). 손 제스처만으로 조작할 때 결과 화면에 갇히는 것을 막는다.
 
+// 게임 모드. 타임어택/1분 30초 주행은 1인 전용이고 아이템·견인 없이 달린다. record 모드는 맵이 고정되고
+// 끝나면 이름을 받아 리더보드에 올린다. 나머지는 맵을 자유롭게 고르고 결과 화면에 표시만 한다.
+const MODES = [
+  { key: 'item',  type: 'item', players: 2, label: '아이템전 · 2인' },
+  { key: 'time',  type: 'time', players: 1, label: '타임어택 · 1인 (자유 맵)' },
+  { key: 'dist',  type: 'dist', players: 1, label: '1분 30초 주행 · 1인 (자유 맵)' },
+  { key: 'time1', type: 'time', players: 1, label: '타임어택 · 1인 (기록)', record: true },
+  { key: 'dist1', type: 'dist', players: 1, label: '1분 30초 주행 · 1인 (기록)', record: true },
+];
+const MODE_STORAGE_KEY = 'kart-play-mode';
+const RECORD_LAPS = 3;      // 타임어택 랩 수 (설정의 랩 수와 무관)
+const DIST_LIMIT = 90;      // 1분 30초 주행 제한 시간(초)
+// record 모드 맵을 고정하려면 tracks.js 의 id 를 넣는다. null 이면 타이틀에서 고른 맵으로 달린다.
+const RECORD_TRACK_ID = 'harbor-viaduct';
+
 const MAP_STORAGE_KEY = 'kart-map';
 const MAP_HOLD_ON = 0.5;        // 이 값을 넘으면 "기울인 상태"로 본다
 const MAP_HOLD_OFF = 0.3;       // 여기까지 돌아와야 놓은 것으로 본다(히스테리시스)
-const MAP_HOLD_INTERVAL = 1.0;  // 유지하는 동안 한 칸 넘어가는 간격(초). 첫 입력은 즉시 1회.
+// 유지하는 동안 한 칸 넘어가는 간격(초). 첫 입력은 즉시 1회, 그 뒤로 칸마다 짧아져 최소 간격에 멈춘다.
+const MAP_HOLD_START = 0.6;     // 0.60 → 0.45 → 0.34 → 0.25 → 0.20 → 0.20 …
+const MAP_HOLD_DECAY = 0.75;
+const MAP_HOLD_MIN = 0.2;
 // 아날로그 조향이 이 시간 안에 되돌아오면 "놓았다 다시 기울였다"가 아니라 "계속 유지 중"으로 본다.
 // handsteer는 스무딩 없이 매 프레임 steer를 새로 만들기 때문에(양손 검출이 한 번만 실패해도 0)
 // 이 유예가 없으면 검출 흔들림만큼 즉시 전환이 되살아나 초당 여러 칸이 넘어간다.
@@ -103,8 +123,13 @@ window.addEventListener('keydown', unlockAudio);
 
 let laps = 3;
 let sensitivity = 1.0;
+let splitMode = 'auto';      // 설정의 화면 분할 값. 1인 모드에서는 무시하고 한 화면.
 
-let state = 'title';       // 'title' | 'countdown' | 'race' | 'finished'
+let modeIndex = 0;
+let titleFocus = 0;          // 0 = 모드, 1 = 맵. 타이틀 진입 시 모드
+let distFinal = null;        // 1분 30초 주행 종료 순간의 카트별 coursePos (종료 전 null)
+
+let state = 'title';       // 'title' | 'countdown' | 'race' | 'entry'(기록 이름 입력) | 'finished'
 let countdownTimer = 0;
 let lastCountdownNum = null;
 let raceTime = 0;
@@ -117,6 +142,7 @@ let mapIndex = 0;
 let mapSteerLatch = 0;       // 0 | -1 | 1 — 아날로그 조향 유지 래치(히스테리시스)
 let mapHoldDir = 0;          // 케이던스가 붙어 있는 방향(신호가 끊겨도 남는다)
 let mapHoldTimer = 0;        // 마지막 반영 이후 경과(초)
+let mapHoldWait = MAP_HOLD_START;   // 다음 칸까지의 간격(초). 유지하는 동안 점점 짧아진다
 let mapIdleTimer = MENU_EDGE_IDLE;  // 그 방향 신호가 끊긴 뒤 경과(초)
 let mapEdgeSince = MENU_EDGE_IDLE;  // 마지막 메뉴 엣지 이후 경과(초)
 let mapPendingDir = 0;       // 리피트 첫 타인지 연타인지 판정을 미뤄 둔 엣지 방향(0 = 없음)
@@ -125,7 +151,7 @@ const RESULT_ITEMS = 2;      // 재시작 / 타이틀로
 let resultFocus = 0;         // 0 = 재시작, 1 = 타이틀로
 
 let mapPreviewTimer = null;         // 타이틀 배경 프리뷰 재구축 디바운스 타이머
-const MAP_PREVIEW_DEBOUNCE = 200;   // ms — 맵 연타 중 매 엣지마다 씬을 재구축하지 않도록
+const MAP_PREVIEW_DEBOUNCE = 300;   // ms — 빠르게 넘기는 중(0.25초 이하)에 씬을 재구축해 끊기지 않도록
 
 const BOOST_PAD_COOLDOWN = 1.5;     // 초 — 카트×패드 조합별 재발동 대기시간
 let boostPadCooldowns = new Map();  // key: `${kartIndex}_${padIndex}` -> 남은 쿨다운(초). 맵 재구축 시 초기화(buildTrack).
@@ -182,7 +208,7 @@ function setMapIndex(i, announce) {
 }
 
 // 타이틀 배경 프리뷰: 맵을 연타하며 넘기는 동안 매번 트랙(씬)을 재구축하면 무겁다.
-// 200ms 동안 추가 변경이 없을 때만 실제로 배경을 선택된 맵으로 재구축한다.
+// 300ms 동안 추가 변경이 없을 때만 실제로 배경을 선택된 맵으로 재구축한다.
 function scheduleMapPreview() {
   if (mapPreviewTimer !== null) clearTimeout(mapPreviewTimer);
   mapPreviewTimer = setTimeout(() => {
@@ -197,24 +223,32 @@ function cancelMapPreview() {
   if (mapPreviewTimer !== null) { clearTimeout(mapPreviewTimer); mapPreviewTimer = null; }
 }
 
+// 포커스가 있는 항목(모드 / 맵)을 한 칸 바꾼다.
+function stepTitleItem(dir) {
+  if (titleFocus === 0) setModeIndex(modeIndex + dir, true);
+  else setMapIndex(mapIndex + dir, true);
+}
+
 // 한 칸 반영. continuation=false면 "새 입력"이라 즉시 1칸 + 케이던스 재시작,
-// true면 "누르고 있는 중"이라 1.0초 케이던스에만 맡긴다.
+// true면 "누르고 있는 중"이라 점점 빨라지는 케이던스에만 맡긴다.
 // 프레임 시간은 mapIdleTimer 아니면 mapHoldTimer 어느 한쪽에 정확히 한 번만 쌓이므로,
 // 신호가 잠깐 끊겼다 돌아와도 케이던스는 실제 경과 시간을 그대로 따라간다.
 function applyMapStep(dir, continuation, dt) {
   if (!continuation) {
     mapHoldDir = dir;
     mapHoldTimer = 0;
+    mapHoldWait = MAP_HOLD_START;
     mapIdleTimer = 0;
-    setMapIndex(mapIndex + dir, true);
+    stepTitleItem(dir);
     return;
   }
   mapHoldDir = dir;
   mapHoldTimer += dt + mapIdleTimer;
   mapIdleTimer = 0;
-  if (mapHoldTimer >= MAP_HOLD_INTERVAL) {
-    mapHoldTimer -= MAP_HOLD_INTERVAL;   // = 0 이 아니라 감산 — 케이던스가 프레임마다 밀리지 않는다
-    setMapIndex(mapIndex + dir, true);
+  if (mapHoldTimer >= mapHoldWait) {
+    mapHoldTimer -= mapHoldWait;   // = 0 이 아니라 감산 — 케이던스가 프레임마다 밀리지 않는다
+    mapHoldWait = Math.max(MAP_HOLD_MIN, mapHoldWait * MAP_HOLD_DECAY);
+    stepTitleItem(dir);
   }
 }
 
@@ -227,7 +261,7 @@ function flushPendingMapStep(dt) {
   applyMapStep(dir, false, dt);
 }
 
-// 타이틀 맵 선택. 새 입력은 즉시 1칸, 누르고 있는 동안은 1.0초마다 1칸.
+// 타이틀 모드·맵 선택. 새 입력은 즉시 1칸, 누르고 있는 동안은 점점 빨라지며 넘어간다(MAP_HOLD_*).
 // input.js의 메뉴 리피트(0.35s 후 0.13s)를 그대로 쓰면 손으로 핸들을 기울인 채 두었을 때
 // 맵이 초당 7칸씩 넘어간다. 그래서 유지 상태를 여기서 직접 잰다.
 //  - steerRaw: P0/P1 raw steer 중 절댓값이 큰 쪽(감도 배율을 타지 않은 값 — 설정 감도와 무관하게 동일 동작)
@@ -289,6 +323,58 @@ function updateMapSelect(dt, steerRaw, edgeDir) {
   mapIdleTimer += dt;
 }
 
+// ───────────────────────────────── 게임 모드 ─────────────────────────────────
+
+const mode = () => MODES[modeIndex];
+
+// 이번 레이스의 랩 수. 1분 30초 주행은 랩으로 끝나지 않는다(Kart 완주 판정 lap > totalLaps 가 성립하지 않음).
+function raceLaps() {
+  const t = mode().type;
+  return t === 'time' ? RECORD_LAPS : t === 'dist' ? Infinity : laps;
+}
+
+// 기록 모드 맵 고정이 걸려 있으면 그 맵 인덱스, 아니면 -1.
+function lockedTrackIndex() {
+  if (!mode().record || !RECORD_TRACK_ID) return -1;
+  return TRACKS.findIndex((t) => t.id === RECORD_TRACK_ID);
+}
+
+function loadModeIndex() {
+  try {
+    const i = MODES.findIndex((m) => m.key === localStorage.getItem(MODE_STORAGE_KEY));
+    if (i >= 0) return i;
+  } catch (e) { /* 기본값 */ }
+  return 0;
+}
+
+function applySplitMode() {
+  if (splitView) splitView.setMode(mode().players === 1 ? 'single' : splitMode);
+}
+
+// 모드를 바꾸면 아이템 on/off, 화면 분할, 카트 수(타이틀 프리뷰)를 같이 맞춘다.
+function setModeIndex(i, announce) {
+  modeIndex = ((i % MODES.length) + MODES.length) % MODES.length;
+  try { localStorage.setItem(MODE_STORAGE_KEY, mode().key); } catch (e) { /* 무시 */ }
+  hud.setModeInfo({ label: mode().label, items: mode().type === 'item' });
+  applySplitMode();
+  if (track) track.totalLaps = raceLaps();
+  if (itemSystem) itemSystem.setEnabled(mode().type === 'item');
+  const li = lockedTrackIndex();
+  hud.setMapLocked(li >= 0);
+  const moved = li >= 0 && li !== mapIndex;
+  if (moved) { cancelMapPreview(); setMapIndex(li, false); buildTrack(TRACKS[mapIndex]); }
+  if (track && (moved || karts.length !== mode().players)) buildKarts();
+  if (announce) audio.play('menu');
+}
+
+// 출발선 기준 중심선 거리(m). 1분 30초 주행이 끝났으면 종료 순간 값으로 고정된다.
+function distanceOf(i) {
+  const pos = distFinal ? distFinal[i] : karts[i].coursePos;
+  return Math.max(0, pos * track.length);
+}
+
+const fmtDist = (m) => `${m.toFixed(1)} m`;
+
 // ───────────────────────────────── 씬 구성 (맵 전환) ─────────────────────────────────
 
 // 하늘색 밝기로 조명을 맞춘다 — 나이트 맵이 대낮처럼 보이지 않게.
@@ -344,11 +430,11 @@ function buildTrack(def) {
   if (track) { track.dispose(scene); track = null; }
 
   track = new Track(scene, def, assets);   // scene.background/fog는 Track이 테마대로 설정
-  track.totalLaps = laps;
+  track.totalLaps = raceLaps();
   applyTheme(def.theme || {});
   fitSunToTrack(def);
   itemSystem = new ItemSystem(scene, track, assets && assets.items);
-  if (typeof itemSystem.setEnabled === 'function') itemSystem.setEnabled(true); // 아이템전 전용 — 항상 활성
+  itemSystem.setEnabled(mode().type === 'item');   // 타임어택/1분 30초 주행은 아이템 없음
   boostPadCooldowns.clear(); // 맵 재구축 시 부스트 패드 쿨다운 초기화(패드 배치가 트랙마다 다르므로)
   if (hud) hud.setMapInfo({ name: def.name, difficulty: def.difficulty ?? 1 });
 }
@@ -366,6 +452,7 @@ function disposeKarts() {
         }
       });
     }
+    k.trail.dispose();
     scene.remove(k.object3d);
   }
   karts = [];
@@ -376,6 +463,7 @@ function snapshotKarts() {
     lap: k.lap,
     item: k.item || null,
     boost: k.boostTimer,
+    charge: k.cornerCharge,
     spin: k.spinTimer,
     finished: k.finished,
     // kart.js에 아직 없을 수 있는 필드 — 있으면만 추적(존재 가드)
@@ -393,8 +481,8 @@ const GRID_SLOT = [1, 0];   // 플레이어 i → spawns 인덱스
 
 function buildKarts() {
   disposeKarts();
-  const spawns = track.getSpawnTransforms(2);
-  karts = [0, 1].map((i) => {
+  const spawns = track.getSpawnTransforms(2);   // 1인이어도 2칸 그리드에서 P1 자리를 쓴다
+  karts = Array.from({ length: mode().players }, (_, i) => {
     const model = assets && assets.karts ? assets.karts[KART_MODEL_KEYS[i]] : null;
     const kart = new Kart({
       color: KART_COLORS[i],
@@ -404,7 +492,8 @@ function buildKarts() {
     });
     kart.usesSharedModel = !!model;
     kart.item = null; // ItemSystem이 관리하는 동적 필드 초기화
-    scene.add(kart.object3d);
+    kart.trail = new BoostTrail(i);
+    scene.add(kart.object3d, kart.trail.mesh);
     return kart;
   });
   snapshotKarts();
@@ -414,7 +503,7 @@ function buildKarts() {
 // 새 트랙의 스폰 좌표만 기존 카트 오브젝트에 반영한다.
 function respawnKartsAtSpawns() {
   if (!track || karts.length === 0) return;
-  const spawns = track.getSpawnTransforms(karts.length);
+  const spawns = track.getSpawnTransforms(2);   // GRID_SLOT 이 2칸 그리드 기준이다(1인이어도)
   for (let i = 0; i < karts.length; i++) {
     const sp = spawns[GRID_SLOT[i] ?? i];   // 타이틀 프리뷰 재배치도 같은 규칙
     const k = karts[i];
@@ -440,7 +529,7 @@ function resetItems() {
     box.active = true;
     box.respawnTimer = 0;
     box.mesh.visible = boxesVisible;
-    box.mesh.scale.setScalar(1);
+    box.mesh.scale.copy(box.baseScale);
   }
   for (const s of itemSystem.shells) scene.remove(s.mesh);
   itemSystem.shells.length = 0;
@@ -488,12 +577,14 @@ function applyQuality(quality) {
 }
 
 function applySettings(s) {
-  splitView.setMode(s.splitMode);
+  splitMode = s.splitMode;
+  applySplitMode();
   audio.setVolume(s.volume);
+  audio.setMix(s);
   sensitivity = s.sensitivity;
   laps = s.laps;
-  // Kart의 완주 판정은 track.totalLaps를 읽으므로 설정 랩 수를 여기에 반영한다.
-  if (track) track.totalLaps = laps;
+  // Kart의 완주 판정은 track.totalLaps를 읽으므로 설정 랩 수를 여기에 반영한다(아이템전만 해당).
+  if (track) track.totalLaps = raceLaps();
   applyQuality(s.quality);
 }
 
@@ -506,16 +597,21 @@ function startCountdown() {
   hud.hideResults();
   resultTimer = null;
   raceTime = 0;
+  distFinal = null;
   countdownTimer = COUNTDOWN_LENGTH;
   lastCountdownNum = null;
   finishForceTimer = null;
   state = 'countdown';
-  if (typeof audio.setRaceActive === 'function') audio.setRaceActive(true);
+  audio.stopEffects();
+  audio.setMusic(null);
+  audio.play('rev');
 }
 
 // 타이틀에서 Start → 선택된 맵을 확정하고(트랙 재생성) 카운트다운 시작.
 function startSelectedMap() {
   cancelMapPreview(); // 프리뷰 디바운스가 남아 있다가 뒤늦게 트랙을 다시 갈아치우지 않도록
+  const li = lockedTrackIndex();
+  if (li >= 0) setMapIndex(li, false);
   buildTrack(TRACKS[mapIndex]);
   startCountdown();
 }
@@ -532,16 +628,21 @@ function goToTitle() {
   const heldB = inputManager ? (inputManager.getPlayerInput(1).steer || 0) : 0;
   const held = Math.abs(heldA) >= Math.abs(heldB) ? heldA : heldB;
   mapSteerLatch = Math.abs(held) > MAP_HOLD_ON ? (held > 0 ? 1 : -1) : 0;
-  mapHoldDir = mapSteerLatch;   // 유지 중인 것으로 잡아 둔다 → 첫 전환은 진입 1.0초 뒤(즉시 1칸이 아니다)
+  mapHoldDir = mapSteerLatch;   // 유지 중인 것으로 잡아 둔다 → 첫 전환은 진입 0.6초 뒤(즉시 1칸이 아니다)
   mapHoldTimer = 0;
+  mapHoldWait = MAP_HOLD_START;
   mapIdleTimer = 0;
   mapEdgeSince = MENU_EDGE_IDLE;   // 진입 직후의 십자키 입력은 새 입력이다
   mapPendingDir = 0;
   raceTime = 0;
+  distFinal = null;
+  // 포커스는 모드에 두되, 아이템전을 하고 돌아왔으면 맵에 둔다(부팅 때는 state 가 이미 'title').
+  // 손 조작은 W/S 를 낼 수 없어 다른 항목으로는 키보드·패드로만 간다.
+  titleFocus = state !== 'title' && mode().type === 'item' ? 1 : 0;
   state = 'title';
-  // 타이틀 포커스 항목은 맵 하나뿐이다 — 매 프레임 갱신하지 않고 진입 시 한 번만 맞춘다.
-  if (hud && typeof hud.setTitleFocus === 'function') hud.setTitleFocus(0);
-  if (typeof audio.setRaceActive === 'function') audio.setRaceActive(false);
+  hud.setTitleFocus(titleFocus);
+  audio.stopEffects();
+  audio.setMusic('lobby');
 }
 
 // ───────────────────────────────── 견인(러버밴딩) ─────────────────────────────────
@@ -552,7 +653,7 @@ const CATCHUP_FAR = 130;    // m — 이 밖이면 최대 배율
 const CATCHUP_MAX = 1.25;   // 최고속 배율 상한(38 → 47.5 m/s)
 
 function updateCatchup() {
-  if (!track || karts.length < 2) return;
+  if (!track || karts.length < 2 || mode().type !== 'item') return;   // 기록 모드는 견인 없음
   const len = track.length || 1;
   let lead = karts[0];
   for (const k of karts) if (k.progress > lead.progress) lead = k;
@@ -576,26 +677,58 @@ function computeRanks() {
     if (a.finished && b.finished) return (a.finishTime ?? 0) - (b.finishTime ?? 0);
     if (a.finished) return -1;
     if (b.finished) return 1;
-    return b.progress - a.progress;   // progress = lap + t (단조 증가)
+    // coursePos = 출발선 기준 중심선 진행(바퀴). 1분 30초 주행이 끝났으면 종료 순간 값으로 비교한다.
+    const pa = distFinal ? distFinal[karts.indexOf(a)] : a.coursePos;
+    const pb = distFinal ? distFinal[karts.indexOf(b)] : b.coursePos;
+    return pb - pa;
   });
   order.forEach((k, i) => { k.rank = i + 1; });
 }
 
 function finishRace() {
   state = 'finished';
-  if (typeof audio.setRaceActive === 'function') audio.setRaceActive(false);
-  // 'finish' 효과음은 playEventSounds()가 개별 완주 시점에 이미 재생한다(중복 방지).
-  // 결과 패널 진입은 별도 슬롯('results')으로 알린다.
-  audio.play('results');
-  hud.showResults(karts.map((k) => ({
+  if (mode().type === 'dist') audio.play('finish');
+  audio.play('cheer');
+  audio.setMusic('podium');
+  const m = mode();
+  computeRanks();   // 1분 30초 주행은 distFinal 기준 순위로 다시 매긴다
+  hud.showResults(karts.map((k, i) => ({
     name: k.name,
     color: k.color,
     finishTime: k.finished ? k.finishTime : null,
     rank: k.rank,
+    valueText: m.type === 'dist' ? fmtDist(distanceOf(i)) : undefined,
   })));
-  // 결과 화면 자동 복귀 무장. 첫 프레임에 30이 바로 찍히도록 여기서 한 번 그린다.
+
+  // 1인 기록 모드: 이름 입력창을 먼저 띄우고, 닫히면 결과 화면 조작으로 넘어간다.
+  if (m.record) {
+    const value = m.type === 'time' ? karts[0].finishTime : Math.round(distanceOf(0) * 10) / 10;
+    if (value != null) {
+      state = 'entry';
+      resultTimer = null;
+      hud.setResultsTimeout(null);
+      askNameAndSubmit({
+        title: `${m.type === 'time' ? `타임어택 ${RECORD_LAPS}바퀴` : '1분 30초 주행'} · ${track.name}`,
+        valueText: m.type === 'time' ? fmtRaceTime(value) : fmtDist(value),
+        rec: { mode: m.type, track: track.id, trackName: track.name, value },
+      }).then(() => { if (state === 'entry') armResultTimeout(); });
+      return;
+    }
+  }
+  armResultTimeout();
+}
+
+// 결과 화면 자동 복귀 무장. 첫 프레임에 30이 바로 찍히도록 여기서 한 번 그린다.
+function armResultTimeout() {
+  state = 'finished';
   resultTimer = RESULT_TIMEOUT;
-  if (typeof hud.setResultsTimeout === 'function') hud.setResultsTimeout(RESULT_TIMEOUT);
+  hud.setResultsTimeout(RESULT_TIMEOUT);
+}
+
+// hud.js 의 결과 시간 표기와 같은 형식 (m:ss.ss)
+function fmtRaceTime(sec) {
+  const mm = Math.floor(sec / 60);
+  return `${mm}:${(sec - mm * 60).toFixed(2).padStart(5, '0')}`;
 }
 
 // ───────────────────────────────── 입력 어댑터 ─────────────────────────────────
@@ -622,22 +755,22 @@ function playEventSounds() {
     const p = prev[i];
     if (!p) continue;
     if ((k.item || null) && !p.item) audio.play('pickup');
-    if (k.boostTimer > 0 && p.boost <= 0) audio.play('boost');
+    if (k.boostTimer > 0 && p.boost <= 0 && !p.usedMushroom) audio.play('boost');
+    if (k.cornerCharge > p.charge) audio.play('charge' + k.cornerCharge);
     if (k.spinTimer > 0 && p.spin <= 0) {
       audio.play('hit');
       inputManager.rumble(i, 0.75, 0.5, 250);
     }
     // 물풍선 직격/웅덩이 통과(applySlip) — 스핀과 달리 조작은 살아 있지만 조향 권한이 55% 줄어든다.
-    // 아무 피드백이 없으면 "조작이 먹통"으로 읽히므로, 스핀('hit' + 0.75/0.5/250ms)과 구분되도록
-    // 같은 효과음에 약하고 긴 럼블(0.35/0.6/400ms)을 건다.
     if (typeof k.slipTimer === 'number' && k.slipTimer > 0 && !(p.slip > 0)) {
-      audio.play('hit');
+      audio.play('slip');
       inputManager.rumble(i, 0.35, 0.6, 400);
     }
-    if (k.lap > p.lap && k.lap <= laps) audio.play('lap');
+    if (k.lap > p.lap && k.lap <= raceLaps()) audio.play(k.lap === raceLaps() ? 'last' : 'lap');
     if (k.finished && !p.finished) audio.play('finish');
     // kart.wallHitImpulse(존재 시) — 벽 충돌 순간에 짧은 러블을 연동한다(존재 가드).
     if (typeof k.wallHitImpulse === 'number' && k.wallHitImpulse > 0 && !(p.wallHitImpulse > 0)) {
+      audio.play('wall');
       inputManager.rumble(i, 0.4, 0.25, 120);
     }
   }
@@ -702,7 +835,7 @@ function frame(now) {
   // 키보드 Esc는 두 플레이어 슬롯 모두에 pause edge를 찍으므로 OR로 한 번만 처리한다.
   // 패드 Start(버튼9)는 pause 매핑이자 anyStartPressed 소스이기도 하다 — title/finished에서는
   // pause 입력을 무시해 startEdge(시작/재시작)가 항상 우선하도록 한다. 설정은 레이스 중 Esc/마우스로만 연다.
-  if ((rawA.pause || rawB.pause) && state !== 'title' && state !== 'finished') {
+  if ((rawA.pause || rawB.pause) && state !== 'title' && state !== 'finished' && state !== 'entry') {
     settingsMenu.toggle();
     audio.play('menu');
   }
@@ -717,13 +850,21 @@ function frame(now) {
   if (!paused) {
     switch (state) {
       case 'title': {
-        // 맵 선택이 유일한 항목이다. A/D(좌스틱·십자키·방향키)로 값 변경, Start/Enter로 시작.
+        // 항목 0 = 모드, 1 = 맵. W/S로 항목 이동, A/D(좌스틱·십자키·방향키)로 값 변경, Start/Enter로 시작.
         const menu = typeof inputManager.getMenuInput === 'function' ? inputManager.getMenuInput() : null;
         const edgeDir = menu ? (menu.right ? 1 : menu.left ? -1 : 0) : 0;
-        // P0/P1 어느 쪽 스틱/키로도 고를 수 있게 절댓값이 큰 쪽을 쓴다.
-        const sA = rawA.steer || 0, sB = rawB.steer || 0;
-        updateMapSelect(dt, Math.abs(sA) >= Math.abs(sB) ? sA : sB, edgeDir);
-        if (startEdge) { audio.play('menu'); startSelectedMap(); }
+        if (menu && (menu.up || menu.down)) {
+          titleFocus = (titleFocus + (menu.down ? 1 : -1) + hud.TITLE_ITEMS) % hud.TITLE_ITEMS;
+          hud.setTitleFocus(titleFocus);
+          mapPendingDir = 0;   // 보류 중이던 칸이 옮겨 간 항목에 반영되지 않게
+          audio.play('menu');
+        }
+        if (titleFocus === 0 || lockedTrackIndex() < 0) {   // 기록 모드 맵 고정 중에는 맵을 바꾸지 않는다
+          // P0/P1 어느 쪽 스틱/키로도 고를 수 있게 절댓값이 큰 쪽을 쓴다.
+          const sA = rawA.stale ? 0 : rawA.steer || 0, sB = rawB.stale ? 0 : rawB.steer || 0;
+          updateMapSelect(dt, Math.abs(sA) >= Math.abs(sB) ? sA : sB, edgeDir);
+        }
+        if (startEdge) startSelectedMap();
         break;
       }
 
@@ -744,21 +885,39 @@ function frame(now) {
 
       case 'race': {
         raceTime += dt;
+        if (mode().type === 'dist' && raceTime >= DIST_LIMIT - 10 && raceTime < DIST_LIMIT &&
+            Math.floor(raceTime) !== Math.floor(raceTime - dt)) audio.play('tick');
         const inputs = [inA, inB];
+        const before = karts.map((k) => k.coursePos);
         updateCatchup();   // 카트 갱신 전에 이번 프레임 견인 배율을 정한다
         for (let i = 0; i < karts.length; i++) karts[i].update(dt, inputs[i], track, raceTime);
-        collideKarts(karts[0], karts[1]);
+        if (karts.length === 2 && collideKarts(karts[0], karts[1])) audio.play('bump');
+        const balloons = itemSystem.balloons.length;
         itemSystem.update(dt, karts);
+        if (itemSystem.balloons.length < balloons) audio.play('splash');
         updateBoostPads(dt);
         // 아이템 사용은 main이 중계 (useItem은 edge).
         for (let i = 0; i < karts.length; i++) {
           if (inputs[i].useItem && karts[i].item && !karts[i].finished) {
+            // 버섯 전용 터보음에 일반 점화음이 겹치지 않게 한다.
+            if (karts[i].item === 'mushroom') prev[i].usedMushroom = true;
+            audio.play(karts[i].item);
             itemSystem.use(karts[i], karts);
-            audio.play('use');
           }
         }
         computeRanks();
         playEventSounds();
+        if (mode().type === 'dist') {
+          if (raceTime >= DIST_LIMIT) {
+            // 3:00 을 넘긴 프레임에서 끝낸다. 한 프레임(최대 0.05초 ≈ 2m)만큼 더 간 거리는
+            // 3:00 시점으로 선형 보간해 덜어낸다 — 기록 해상도가 0.1m 이기 때문.
+            const f = dt > 0 ? THREE.MathUtils.clamp((DIST_LIMIT - (raceTime - dt)) / dt, 0, 1) : 1;
+            distFinal = karts.map((k, i) => before[i] + (k.coursePos - before[i]) * f);
+            raceTime = DIST_LIMIT;
+            finishRace();
+          }
+          break;
+        }
         // 상대(들)가 완주하지 않으면(예: 1인 플레이) every(finished)만으로는 결과 화면이 영원히 안 뜬다.
         // 첫 완주자가 나오면 유예시간을 두고, 그 안에 나머지가 완주하지 않으면 강제 종료(DNF)한다.
         if (finishForceTimer === null && karts.some((k) => k.finished)) {
@@ -773,11 +932,20 @@ function frame(now) {
         break;
       }
 
+      case 'entry': {
+        // 이름 입력 중: 관성 주행만. 키 입력은 입력창이 가로채고, 패드 입력은 여기서 무시한다.
+        for (const k of karts) k.update(dt, EMPTY_INPUT, track, raceTime);
+        itemSystem.update(dt, karts);
+        break;
+      }
+
       case 'finished': {
         // 완주 후에는 조작 불가 상태로 관성 주행만 (raceTime은 정지)
         for (const k of karts) k.update(dt, EMPTY_INPUT, track, raceTime);
-        collideKarts(karts[0], karts[1]);
+        if (karts.length === 2 && collideKarts(karts[0], karts[1])) audio.play('bump');
+        const balloons = itemSystem.balloons.length;
         itemSystem.update(dt, karts);
+        if (itemSystem.balloons.length < balloons) audio.play('splash');
         // W/S로 항목을 고르고 Start/Enter로 결정. Backspace/B는 항상 타이틀로 가는 지름길.
         {
           const menu = typeof inputManager.getMenuInput === 'function' ? inputManager.getMenuInput() : null;
@@ -809,25 +977,38 @@ function frame(now) {
   }
 
   computeRanks(); // title/countdown/pause 중에도 HUD 순위 표기를 채워둔다
-  audio.update(karts);
+  audio.setRaceActive(state === 'race' && !paused);
+  if (state === 'race') {
+    const total = raceLaps();
+    const final = mode().type === 'dist' ? raceTime >= DIST_LIMIT - 30
+      : total > 1 && karts.some(k => k.lap >= total);
+    audio.setMusic(final ? 'final' : 'race');
+  }
+  audio.update(karts, itemSystem.shells.length > 0);
 
   const layout = splitView.layout || 'single';
+  const isDist = mode().type === 'dist';
   hud.update({
-    players: karts.map((k) => ({
+    players: karts.map((k, i) => ({
       lap: k.lap,
-      totalLaps: laps,
+      totalLaps: raceLaps(),
+      lapText: isDist ? fmtDist(distanceOf(i)) : undefined,
       rank: k.rank || 1,
       item: k.item || null,
       speed: k.speed,
       name: k.name,
       color: k.color,
     })),
-    state: state === 'title' ? 'menu' : state,
+    state: state === 'title' ? 'menu' : state === 'entry' ? 'finished' : state,
     countdown: state === 'countdown' ? lastCountdownNum : null,
-    raceTime,
+    raceTime: isDist ? Math.max(0, DIST_LIMIT - raceTime) : raceTime,   // 1분 30초 주행은 남은 시간
     splitLayout: layout,
+    distText: isDist ? `${Math.floor(distanceOf(0))} m` : undefined,   // 화면 상단 거리
   });
 
+  if (!paused) {
+    for (const k of karts) k.trail.update(dt, k, state === 'race' && k.boostTimer > 0);
+  }
   splitView.render(paused ? 0 : dt, karts);
 }
 
@@ -862,7 +1043,7 @@ async function boot() {
         const now = performance.now();
         if (now - lastSwitchSoundTime >= SWITCH_SOUND_THROTTLE) {
           lastSwitchSoundTime = now;
-          audio.play('switch');
+          audio.play('menu');
         }
       },
       // SettingsMenu는 "누가 눌렸는지"만 알려달라고 요청한다 → InputManager로 중계.
@@ -880,7 +1061,12 @@ async function boot() {
 
     applySettings(settingsMenu.settings);   // 초기 반영은 'switch' 음 없이
 
+    modeIndex = loadModeIndex();
+    hud.setModeInfo({ label: mode().label, items: mode().type === 'item' });
+    applySplitMode();
     mapIndex = loadMapIndex();
+    if (lockedTrackIndex() >= 0) mapIndex = lockedTrackIndex();
+    hud.setMapLocked(lockedTrackIndex() >= 0);
     buildTrack(TRACKS[mapIndex]);
     goToTitle();
 

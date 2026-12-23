@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한어울 그랑프리 리더보드</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2.4vh 4vw 1vh; min-height: 100vh;
+    color: #fff9e9; font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+    background:
+      radial-gradient(circle at 15% 23%, #fff9 1px, transparent 2px) 0 0 / 113px 119px,
+      radial-gradient(circle at 70% 72%, #fff5 1px, transparent 2px) 0 0 / 71px 83px,
+      radial-gradient(ellipse at top, #126156, #052933 52%, #031721);
+  }
+  header { position: relative; text-align: center; margin-bottom: 2.6vh; }
+  .festoon { position: absolute; width: 26vw; top: -2.4vh; left: -4vw; }
+  .festoon.right { left: auto; right: -4vw; transform: scaleX(-1); }
+  .cup { font: 800 1.65vh/1.4 'Segoe UI', sans-serif; letter-spacing: .32em; color: #ffe09a; }
+  h1 {
+    margin: .45vh 0 1.4vh; font-size: min(5.4vh, 4.3vw); line-height: 1.25;
+    letter-spacing: -.05em; text-shadow: 0 .06em #b51f39, 0 .12em #600f26;
+  }
+  main { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2vw; }
+  section {
+    min-height: 72vh; border-radius: 2.2vh; overflow: hidden;
+    background: #06232df5; border: 1px solid #fff4; box-shadow: 0 1vh 3vh #00101866;
+  }
+  h2 {
+    position: relative; display: flex; align-items: center; gap: 1.4vh; margin: 0;
+    padding: 0 2.4vh; height: 8vh; font-size: 3.4vh; letter-spacing: -.04em;
+    background: linear-gradient(110deg, #c51f40, #831733);
+  }
+  section + section h2 { background: linear-gradient(110deg, #008464, #07534e); }
+  h2::after {
+    content: ''; position: absolute; inset: 0 0 0 auto; width: 25%;
+    background: repeating-conic-gradient(#fff2 0 25%,transparent 0 50%) 0 0 / 4vh 4vh;
+    mask-image: linear-gradient(90deg,transparent,black);
+  }
+  h2 svg { width: 4vh; height: 4vh; color: #ffdf93; }
+  small { font-size: 1.95vh; font-weight: 500; }
+  ol { margin: 0; padding: 1vh 1.3vh; }
+  li {
+    display: grid; grid-template-columns: 5vh minmax(0,1fr) auto auto; align-items: center;
+    padding: 0 1.7vh 0 1vh; column-gap: 1vh; height: 6.1vh;
+    font-size: 2.8vh; font-weight: 600; border-bottom: 1px solid #fff2;
+  }
+  li:last-child { border: none; }
+  .rank { text-align: center; font-size: 2.3vh; font-weight: 800; color: #a9c8cc; }
+  li:nth-child(-n+3) .rank {
+    justify-self: center; width: 4vh; line-height: 4vh; border-radius: 50%;
+    background: #ffcf67; color: #522b12; box-shadow: inset 0 0 0 .25vh #fff7, 0 .3vh #0004;
+  }
+  li:nth-child(2) .rank { background: #cfdfeb; color: #223748; }
+  li:nth-child(3) .rank { background: #f9a775; }
+  li:first-child { color: #ffe092; background: linear-gradient(105deg,#ffce5b32,#ffce5b12); border-radius: 1vh; border: 1px solid #ffda8766; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .when { margin-right: 1vh; font-size: 1.9vh; font-weight: 500; font-variant-numeric: tabular-nums; color: #b4d5d3; }
+  .value { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 3vh; }
+  .empty, ol:empty::before {
+    display: grid; justify-items: center; align-content: center; height: 56vh;
+    color: #c5deda; font-size: 2.5vh;
+  }
+  .empty::before { content: '❄'; color: #ffdc95; font-size: 8vh; margin-bottom: 2vh; }
+  ol:empty::before { content: '기록을 기다리는 중'; }
+  #status { text-align: right; margin-top: 1vh; font-size: max(12px,1.8vh); color: #b4d5d3; }
+  @media (max-aspect-ratio: 6/5) {
+    main { grid-template-columns: 1fr; gap: 20px; }
+    section { min-height: 0; }
+    h1 { font-size: 6vw; }
+    .festoon { width: 18vw; }
+    .cup { font-size: 3vw; }
+    li, .value { font-size: min(4vw, 3vh); }
+    .empty, ol:empty::before { height: 24vh; }
+  }
+  #sleigh {
+    display: none; position: fixed; z-index: 3; pointer-events: none;
+    top: 9vh; left: 0; width: min(85vw, 76vh); overflow: visible;
+    filter: drop-shadow(0 5px 3px #00152166);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #sleigh.flying { display: block; animation: fly 5.6s linear; }
+    #sleigh .wave { transform-origin: 79px 49px; animation: wave .38s ease-in-out infinite alternate; }
+    #sleigh .runner { animation: leap .68s ease-in-out var(--phase, 0s) infinite; }
+    #sleigh .leg {
+      animation: var(--step) .68s linear calc(var(--phase, 0s) + var(--offset, 0s)) infinite;
+    }
+    #sleigh .rear { --step: kick; }
+    #sleigh .front { --step: reach; }
+    #sleigh .far { --offset: -.12s; stroke: #8d472e; }
+    #sleigh .spark { animation: sparkle .45s ease-out infinite alternate; }
+  }
+  @keyframes fly {
+    from { transform: translate(-100%, 0) rotate(4deg); }
+    to { transform: translate(100vw, 51vh) rotate(4deg); }
+  }
+  @keyframes wave { from { transform: rotate(-24deg); } to { transform: rotate(4deg); } }
+  @keyframes leap {
+    0%, 100% { transform: translateY(-5px); }
+    50% { transform: translateY(5px); }
+  }
+  @keyframes kick {
+    0%, 100% { d: path("M298 94L275 106L251 100"); }
+    25% { d: path("M298 94L281 116L266 135"); }
+    50% { d: path("M298 94L291 120L305 135"); }
+    75% { d: path("M298 94L281 111L297 124"); }
+  }
+  @keyframes reach {
+    0%, 100% { d: path("M331 94L355 100L378 87"); }
+    25% { d: path("M331 94L350 115L350 139"); }
+    50% { d: path("M331 94L334 119L319 132"); }
+    75% { d: path("M331 94L352 109L334 121"); }
+  }
+  @keyframes sparkle { from { opacity: .3; transform: translateX(8px); } to { transform: translateX(-7px); } }
+  #snowfall {
+    position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 1;
+    mask-image: linear-gradient(to bottom, #000 0%, #0009 17%, #0004 26%, #0004 90%, #000b),
+                linear-gradient(to right, #000, transparent 6%, transparent 94%, #000);
+  }
+  #snowfall svg {
+    position: absolute; top: -5vh; width: var(--size); height: var(--size);
+    animation: snow-drift var(--fall) linear var(--offset) infinite;
+  }
+  @keyframes snow-drift {
+    0% { transform: translate(0, -100%) rotate(0); }
+    25% { transform: translate(var(--sway), 26vh) rotate(75deg); }
+    50% { transform: translate(0, 53vh) rotate(180deg); }
+    75% { transform: translate(calc(-1 * var(--sway)), 80vh) rotate(260deg); }
+    100% { transform: translate(0, 108vh) rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #snowfall { display: none; }
+    #snowfall svg { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div id="snowfall" aria-hidden="true"></div>
+<header>
+  <svg class="festoon" viewBox="0 0 360 154" aria-hidden="true">
+    <g id="garland">
+      <path d="M-5 60Q185 151 359 -8M60 84v36m99-29v39m97-67v30M311 30v27" fill="none" stroke="#ffdb86" stroke-width="2"/>
+      <g fill="#ffe094"><circle cx="22" cy="72" r="5"/><circle cx="109" cy="92" r="5"/><circle cx="209" cy="80" r="5"/><circle cx="284" cy="46" r="5"/></g>
+      <g fill="#df2945" stroke="#ffdb86" stroke-width="2">
+        <circle cx="60" cy="125" r="20"/><circle cx="256" cy="101" r="14"/>
+      </g>
+      <path d="M42 120l9 7 9-7 9 7 9-7M244 101h24" stroke="ivory" stroke-width="4" fill="none"/>
+      <path id="star" fill="#ffdc82" d="M159 115l5 12 14 1-11 9 4 13-12-7-12 7 4-13-11-9 14-1z"/>
+      <use href="#star" transform="translate(200 -34) scale(.7)"/>
+    </g>
+  </svg>
+  <svg class="festoon right" viewBox="0 0 360 154" aria-hidden="true"><use href="#garland"/></svg>
+  <div class="cup">CHRISTMAS CUP</div>
+  <h1>한어울 그랑프리 리더보드</h1>
+</header>
+<main>
+  <section><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m0 8 3-4m3-2 2-2"/></svg>타임어택<small>3바퀴</small></h2><ol id="time"></ol></section>
+  <section><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4q4-3 8 0t8 0v10q-4 3-8 0t-8 0"/></svg>1분 30초 주행<small>중심선 기준 거리</small></h2><ol id="dist"></ol></section>
+</main>
+<div id="status"></div>
+  <svg id="sleigh" viewBox="0 -20 585 190" aria-hidden="true">
+    <defs>
+      <linearGradient id="fur" x2="0" y2="1">
+        <stop stop-color="#fffdf4"/><stop offset="1" stop-color="#cee1fa"/>
+      </linearGradient>
+      <linearGradient id="berry" x2="0" y2="1">
+        <stop stop-color="#ff4851"/><stop offset="1" stop-color="#a00634"/>
+      </linearGradient>
+      <linearGradient id="brass" x2="0" y2="1">
+        <stop stop-color="#fff6b1"/><stop offset="1" stop-color="#ffa532"/>
+      </linearGradient>
+      <path id="glint" d="M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10" fill="#fff6b1"/>
+    </defs>
+    <g class="spark">
+      <use href="#glint" x="14" y="118"/><use href="#glint" x="53" y="138"/>
+      <use href="#glint" x="38" y="87"/><use href="#glint" x="234" y="116"/>
+      <circle cx="35" cy="129" r="2" fill="white"/><circle cx="61" cy="110" r="3" fill="white"/>
+    </g>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <!-- 고삐와 썰매 날 -->
+      <path d="M172 79Q255 143 346 94M175 79Q237 133 340 90" fill="none" stroke="#ffda78" stroke-width="2.5"/>
+      <path d="M112 130L106 146M179 129L173 146M76 146H193Q221 146 222 130Q222 119 212 124" fill="none" stroke="url(#brass)" stroke-width="6"/>
+      <!-- 선물 꾸러미 -->
+      <g transform="rotate(-18 71 76)">
+        <rect x="49" y="61" width="45" height="32" rx="4" fill="url(#mitten)" stroke="#004f47" stroke-width="2"/>
+        <path d="M71 94V61C39 48 62 36 71 59C75 32 105 46 71 61" fill="none" stroke="#ffdc78" stroke-width="5"/>
+        <rect x="46" y="58" width="51" height="8" rx="2" fill="#33c992"/>
+        <path d="M71 58v8" stroke="#ffe296" stroke-width="8"/>
+      </g>
+      <!-- 산타 -->
+      <path d="M96 105Q96 71 128 62H163Q190 75 190 110Z" fill="url(#berry)"/>
+      <path d="M119 76Q98 76 81 49" fill="none" stroke="#eb3343" stroke-width="22"/>
+      <g class="wave">
+        <path d="M69 51Q50 25 63 21Q71 18 77 31Q88 20 87 34L84 45Z" fill="#008463"/>
+        <path d="M68 53L87 43" stroke="#fffaf0" stroke-width="11"/>
+      </g>
+      <g transform="rotate(-5 145 50)">
+        <path d="M113 32Q100 43 109 56Q102 73 121 78Q123 90 145 93Q164 94 172 82Q187 80 183 61L176 32Z" fill="url(#fur)"/>
+        <rect x="117" y="22" width="60" height="45" rx="21" fill="#ffbf8a"/>
+        <path d="M105 27Q115-6 147 1Q170 2 178 30L122 34L125 18Z" fill="url(#berry)"/>
+        <circle cx="104" cy="27" r="9" fill="#fffaf0"/>
+        <path d="M116 33Q145 23 177 30" stroke="#fffaf0" stroke-width="14" fill="none"/>
+        <path d="M132 47q4-7 9 0M158 46q4-7 9 0" stroke="#48222c" stroke-width="3.6" fill="none"/>
+        <g fill="#fa8c76"><ellipse cx="127" cy="53" rx="6" ry="4"/><ellipse cx="171" cy="52" rx="5" ry="4"/></g>
+        <path d="M111 54Q123 61 144 58L177 55Q187 73 167 78Q163 87 146 89Q129 86 126 76Q111 73 111 54" fill="#fffaf2"/>
+        <path d="M141 62Q151 65 162 61Q152 81 141 62" fill="#86233a"/>
+        <path d="M151 55Q142 49 123 63Q136 69 151 61Q164 68 179 60Q161 49 151 55" fill="white"/>
+        <ellipse cx="151" cy="54" rx="7.5" ry="5.5" fill="#e86b53"/>
+      </g>
+      <path d="M172 85L177 94" stroke="#fffaf0" stroke-width="12"/>
+      <ellipse cx="185" cy="85" rx="10" ry="9" fill="#008463"/>
+      <!-- 금테 썰매 -->
+      <path d="M60 79Q80 74 99 94Q112 106 174 99Q193 98 192 85Q213 76 213 94L202 119Q197 135 170 135H113Q82 135 76 100Q73 84 60 79Z" fill="url(#berry)" stroke="#701536" stroke-width="3"/>
+      <path d="M62 79Q80 74 99 94Q112 106 174 99Q193 98 192 85Q213 76 213 94Q212 103 204 102" stroke="url(#brass)" stroke-width="7" fill="none"/>
+      <path d="M106 124H128M162 124H185" stroke="#ffba52" stroke-width="3"/>
+      <use href="#star" transform="translate(-14 -15)"/>
+      <path d="M347 96Q432 140 506 64M347 93Q436 124 505 60" fill="none" stroke="#ffda78" stroke-width="2.5"/>
+      <defs><g id="deer">
+      <path d="M289 83Q275 64 261 75Q270 94 288 92" fill="#ffedc5"/>
+      <path d="M282 94Q277 72 305 72Q337 74 342 54L364 66Q352 110 314 110Q287 112 282 94" fill="#d88843"/>
+      <path d="M293 105Q332 107 346 72L358 75Q350 109 312 110Z" fill="#ffdaad"/>
+      <g fill="#ffe5af"><circle cx="293" cy="84" r="3"/><circle cx="303" cy="80" r="2.5"/><circle cx="306" cy="89" r="2"/></g>
+      <path d="M343 76Q317 47 282 58L295 66L282 72Q309 58 339 82" fill="var(--scarf,#00b28a)"/>
+      <path d="M345 45Q315 35 319 12M326 30L309 25M337 40L339 16M369 40Q379 26 374 9M377 24L392 14M375 29L363 16" fill="none" stroke="#ffd189" stroke-width="6"/>
+      <path d="M347 46Q338 29 318 42Q324 57 344 56" fill="#d88843"/>
+      <path d="M339 59Q337 33 362 32Q384 31 389 53L403 58Q408 82 369 81Q344 81 339 59" fill="#e69a51"/>
+      <ellipse cx="386" cy="67" rx="19" ry="12" fill="#fff0cc"/>
+      <ellipse cx="399" cy="56" rx="10" ry="8" fill="#3f2331"/>
+      <circle cx="402" cy="53" r="2" fill="white"/>
+      <ellipse cx="369" cy="52" rx="4.5" ry="6" fill="#3f2331"/>
+      <circle cx="370" cy="50" r="1.7" fill="white"/>
+      <ellipse cx="360" cy="62" rx="6" ry="3.5" fill="#fc8666"/>
+      <path d="M382 68q6 6 12 1" fill="none" stroke="#673028" stroke-width="2"/>
+      <path d="M337 67Q344 81 361 82" stroke="var(--scarf,#079573)" stroke-width="12" fill="none"/>
+      <circle cx="355" cy="89" r="8" fill="url(#brass)"/>
+      <path d="M351 91h8" stroke="#a75a28" stroke-width="2"/>
+      </g></defs>
+      <g transform="translate(0 15)">
+        <g class="runner">
+          <g stroke-width="10" stroke="#d57b39" fill="none">
+            <path class="leg rear far" d="M298 94L281 116L266 135"/>
+            <path class="leg front far" d="M331 94L350 115L350 139"/>
+            <path class="leg rear" d="M298 94L275 106L251 100"/>
+            <path class="leg front" d="M331 94L355 100L378 87"/>
+          </g>
+          <use href="#deer"/>
+        </g>
+      </g>
+      <g transform="translate(178 -13) scale(.96)" style="--phase:-.29s;--scarf:#d53049">
+        <g class="runner">
+          <g stroke-width="10" stroke="#d57b39" fill="none">
+            <path class="leg rear far" d="M298 94L281 116L266 135"/>
+            <path class="leg front far" d="M331 94L350 115L350 139"/>
+            <path class="leg rear" d="M298 94L275 106L251 100"/>
+            <path class="leg front" d="M331 94L355 100L378 87"/>
+          </g>
+          <use href="#deer"/>
+        </g>
+      </g>
+    </g>
+  </svg>
+<script>
+  // 눈 결정마다 같은 가지를 60도씩 돌려 배치한다. 순위 갱신 때는 다시 만들지 않는다.
+  function makeSnow() {
+    const branches = [
+      'M0 0V-21M-5-15L0-10L5-15M-4-20L0-16L4-20',
+      'M0 0V-13L-3-17L0-22L3-17L0-13M-6-11L0-6L6-11',
+      'M0-5V-21M-6-16L0-11L6-16M-4-10L0-6L4-10M0-5L4.33-2.5',
+    ];
+    const crystals = branches.map(d => Array.from({ length: 6 }, (_, i) =>
+      `<path transform="rotate(${i * 60})" d="${d}"/>`).join(''));
+    const count = Math.min(68, Math.max(24, Math.round(innerWidth / 28)));
+    const flakes = Array.from({ length: count }, (_, i) => {
+      const depth = Math.random();
+      const size = 14 + depth * 19;
+      const fall = 24 - depth * 11;
+      const x = (i + Math.random()) / count * 100;
+      const sway = (i % 2 ? -1 : 1) * (12 + depth * 29);
+      const color = ['#e1faff', '#fff3cb', '#b4eafa', '#ffffff'][i % 4];
+      return `<svg viewBox="-24 -24 48 48" fill="none" stroke="${color}"
+        stroke-width="${3.4 - depth}" stroke-linecap="round" stroke-linejoin="round"
+        style="left:${x}%;opacity:${0.44 + depth * 0.48};--size:${size}px;
+        --fall:${fall}s;--offset:${-Math.random() * fall}s;--sway:${sway}px">
+        ${crystals[i % crystals.length]}</svg>`;
+    });
+    document.getElementById('snowfall').innerHTML = flakes.join('');
+  }
+  makeSnow();
+
+  // 순위표 갱신과 독립적으로, 비행 중에만 SVG를 표시한다.
+  const sleigh = document.getElementById('sleigh');
+  // 썰매의 같은 지점에서 흩어지는 금가루와 리본 선물. 화면 밖으로 사라지면 제거.
+  function scatter() {
+    const width = sleigh.getBoundingClientRect().width;
+    const colors = ['#e93954', '#08a883', '#6286e4'];
+    function release(t, gift, index) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      el.setAttribute('aria-hidden', 'true');
+      el.setAttribute('viewBox', '0 0 40 40');
+      const size = gift ? Math.min(42, width * .075) : 6 + Math.random() * 11;
+      const x = (innerWidth + width) * t - width * .88;
+      const y = innerHeight * (.09 + .51 * t) + width * .21;
+      el.style.cssText = `position:fixed;pointer-events:none;z-index:2;left:${x}px;top:${y}px;width:${size}px;height:${size}px`;
+      el.innerHTML = gift ? `<g fill="${colors[index % 3]}">
+        <rect x="5" y="15" width="30" height="22" rx="3"/>
+        <path d="M5 16H35V21H5" fill="#0002"/>
+        <rect x="2" y="10" width="36" height="8" rx="2"/>
+        <path d="M20 12C-1 9 12-7 20 11C28-7 41 9 20 12" fill="none" stroke="#ffe69c" stroke-width="3"/>
+        <path d="M17 10H23V37H17" fill="#ffdf82"/>
+      </g>` : '<path fill="#ffdf78" d="M20 0Q22 18 37 20Q22 22 20 40Q18 22 3 20Q18 18 20 0"/><circle cx="20" cy="20" r="4" fill="#fffce1"/>';
+      document.body.append(el);
+      const dx = gift ? 42 : Math.random() * 92 - 62;
+      const dy = gift ? innerHeight * .48 : 34 + Math.random() * 112;
+      const turn = (index % 2 ? 1 : -1) * (gift ? 125 : 85);
+      const anim = el.animate([
+        { transform: 'scale(.45)', opacity: 0 },
+        { transform: `translate(${dx*.25}px, -8px) scale(1) rotate(${turn*.15}deg)`, opacity: 1, offset: .16 },
+        { transform: `translate(${dx*.75}px, ${dy*.37}px) rotate(${turn*.65}deg)`, opacity: .95, offset: .68 },
+        { transform: `translate(${dx}px, ${dy}px) scale(.7) rotate(${turn}deg)`, opacity: 0 }
+      ], { duration: gift ? 1830 : 1120, delay: 5600 * t, fill: 'both' });
+      anim.onfinish = () => el.remove();
+    }
+    for (let i = 0; i < 74; i++) release(.12 + i * .011, false, i);
+    [0.26, 0.39, 0.52, 0.65, 0.78].forEach((t, i) => release(t, true, i));
+  }
+  function flyBy() {
+    if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      sleigh.classList.add('flying');
+      scatter();
+    }
+    setTimeout(flyBy, 40000 + Math.random() * 25000);
+  }
+  sleigh.addEventListener('animationend', () => sleigh.classList.remove('flying'));
+  setTimeout(flyBy, 5000);
+
+  const REFRESH_MS = 5000;
+  const fmtTime = (sec) => {
+    const m = Math.floor(sec / 60);
+    return `${m}:${(sec - m * 60).toFixed(2).padStart(5, '0')} s`;
+  };
+  // 기록을 올린 시각: 13:05:09
+  const fmtWhen = (sec) => {
+    const d = new Date(sec * 1000), p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+  const fmt = { time: fmtTime, dist: (m) => `${m.toFixed(1)} m` };
+
+  function fill(id, rows) {
+    const ol = document.getElementById(id);
+    ol.innerHTML = '';
+    if (!rows.length) {
+      ol.innerHTML = '<div class="empty">아직 기록이 없습니다</div>';
+      return;
+    }
+    for (const r of rows) {
+      const li = document.createElement('li');
+      for (const [cls, text] of [['rank', r.rank], ['name', r.name], ['when', fmtWhen(r.created)], ['value', fmt[id](r.value)]]) {
+        const span = document.createElement('span');
+        span.className = cls;
+        span.textContent = text;   // 이름은 사용자가 입력한 값이므로 innerHTML 에 넣지 않는다
+        li.appendChild(span);
+      }
+      ol.appendChild(li);
+    }
+  }
+
+  async function refresh() {
+    const status = document.getElementById('status');
+    try {
+      const res = await fetch(`api/board${location.search}`, { cache: 'no-store' });
+      const data = await res.json();
+      fill('time', data.time);
+      fill('dist', data.dist);
+      status.textContent = `갱신 ${new Date().toLocaleTimeString()}`;
+    } catch (e) {
+      status.textContent = '서버 연결 실패 — 다시 시도 중';
+    }
+  }
+  refresh();
+  setInterval(refresh, REFRESH_MS);
+</script>
+</body>
+</html>

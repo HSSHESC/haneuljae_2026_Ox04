@@ -14,10 +14,16 @@ desktop.ini
 
 # 손 인식 모델 (약 8MB) — README의 링크에서 받는다
 handsteer/hand_landmarker.task
-handsteer/__pycache__/
+__pycache__/
 
 # run.py 가 실행할 때마다 새로 쓰는 상태 파일
 runtime.json
+
+# 리더보드 서버를 로컬에서 띄우면 생기는 기록 DB와 서버에서 받아 둔 백업 (본명이 들어 있다)
+*.db
+
+# 리더보드 서버 주소와 저장 암호 (.env.example 을 복사해 채운다)
+.env
 
 # 설치.bat 이 만드는 파이썬 가상환경
 .venv/

@@ -7,6 +7,9 @@ const STORAGE_KEY = 'kart-settings';
 const DEFAULTS = {
   splitMode: 'auto',
   volume: 0.7,
+  music: 0.52,
+  motor: 0.55,
+  effects: 0.8,
   sensitivity: 1.0,
   laps: 3,
   quality: 'high',
@@ -20,6 +23,9 @@ function loadSettings() {
     return {
       splitMode: ['auto', 'split', 'single'].includes(parsed.splitMode) ? parsed.splitMode : DEFAULTS.splitMode,
       volume: clamp(num(parsed.volume, DEFAULTS.volume), 0, 1),
+      music: clamp(num(parsed.music, DEFAULTS.music), 0, 1),
+      motor: clamp(num(parsed.motor, DEFAULTS.motor), 0, 1),
+      effects: clamp(num(parsed.effects, DEFAULTS.effects), 0, 1),
       sensitivity: clamp(num(parsed.sensitivity, DEFAULTS.sensitivity), 0.5, 1.5),
       laps: clamp(Math.round(num(parsed.laps, DEFAULTS.laps)), 1, 5),
       quality: ['high', 'low'].includes(parsed.quality) ? parsed.quality : DEFAULTS.quality,
@@ -203,10 +209,16 @@ export class SettingsMenu {
     panel.appendChild(splitRow);
 
     // 볼륨
-    const volumeRow = this._buildSliderRow('볼륨', 0, 1, 0.01, (v) => this._setValue('volume', v));
-    panel.appendChild(volumeRow.row);
-    this._volumeInput = volumeRow.input;
-    this._volumeValue = volumeRow.valueLabel;
+    panel.style.maxHeight = '90vh';
+    panel.style.overflowY = 'auto';
+    this._volumeRows = {};
+    for (const [key, label] of Object.entries({
+      volume: '전체 볼륨', music: '배경음악', motor: '엔진 · 주행', effects: '효과음',
+    })) {
+      const slider = this._buildSliderRow(label, 0, 1, 0.01, (v) => this._setValue(key, v));
+      panel.appendChild(slider.row);
+      this._volumeRows[key] = slider;
+    }
 
     // 조향 감도
     const sensRow = this._buildSliderRow('조향 감도', 0.5, 1.5, 0.01, (v) => this._setValue('sensitivity', v));
@@ -346,8 +358,10 @@ export class SettingsMenu {
       btn.classList.toggle('active', value === s.quality);
     }
 
-    this._volumeInput.value = String(s.volume);
-    this._volumeValue.textContent = `${Math.round(s.volume * 100)}%`;
+    for (const [key, slider] of Object.entries(this._volumeRows)) {
+      slider.input.value = String(s[key]);
+      slider.valueLabel.textContent = `${Math.round(s[key] * 100)}%`;
+    }
 
     this._sensInput.value = String(s.sensitivity);
     this._sensValue.textContent = s.sensitivity.toFixed(2);

@@ -1,0 +1,2 @@
+# app.py 는 표준 라이브러리만 쓴다. Azure App Service 에서 띄울 WSGI 서버만 적는다.
+gunicorn

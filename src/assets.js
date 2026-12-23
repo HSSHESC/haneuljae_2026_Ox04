@@ -9,10 +9,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const BASE = 'assets/';
 
 // ---- 실측 기반 상수 --------------------------------------------------
-// 카트 GLB 전장 1.428m → ×2.1 ≈ 3.0m. 로컬 +Z가 전방이라 게임 규약(-Z 전방)에 맞춰 π 회전.
-const KART_SCALE = 2.1;
-const KART_TINT = { red: 0xd23a2f, blue: 0x2f6bd2 };
-
 // 프롭 킷은 1m 타일 기준으로 작다(가로등 실측 0.6m). 가로등이 이 높이가 되도록
 // 일괄 계수를 산출하고 모든 프롭에 같은 값을 적용한다(킷 내부 상대 비율 유지).
 const PROP_TARGET_LIGHT_HEIGHT = 4.4; // m — 계획의 4~5m 범위
@@ -34,10 +30,7 @@ const FONT_STYLE_ID = 'kart-assets-fontface';
 
 // ---- 매니페스트 (assets/ 실측 목록과 1:1) -----------------------------
 
-const KART_FILES = {
-  red: 'karts/kart-red.glb',   // kart-oodi
-  blue: 'karts/kart-blue.glb', // kart-oobi
-};
+const KART_FILE = 'karts/Frost.glb';
 
 // 프롭 팩. 킷마다 모델링 단위가 달라서 스케일 규칙을 팩 단위로 가른다.
 //  city   — city-kit-roads. 1유닛 타일 킷. 가로등 실측(0.6유닛=4.4m) → 계수 ≈7.33.
@@ -75,7 +68,7 @@ const PROP_FILES = {
   castleBarrel: { pack: 'castle', file: 'barrels.glb' },
 };
 
-// 아이템 모델. tint가 있으면 prepareKart와 같은 방식으로 머티리얼을 clone 후 색만 바꾼다
+// 아이템 모델. tint가 있으면 머티리얼을 clone 후 색만 바꾼다
 // (원본 템플릿 오염 금지). transparent/opacity/side 등 GLB가 준 값은 건드리지 않는다 —
 // marble-low의 alpha 0.5가 물풍선의 유리질을 만든다.
 const ITEM_FILES = {
@@ -91,30 +84,27 @@ const TEXTURE_FILES = {
   grassGreen: 'textures/grass-green.png',
   groundOrange: 'textures/ground-orange.png',
   groundDark: 'textures/ground-dark.png',
+  wallWinter: 'textures/wall-winter.svg',
   wallRed: 'textures/wall-red.png',
   wallOrange: 'textures/wall-orange.png',
 };
 
-const SFX_FILES = {
-  count: 'audio/sfx/count.ogg',
-  go: 'audio/sfx/go.ogg',
-  pickup: 'audio/sfx/pickup.ogg',
-  use: 'audio/sfx/use.ogg',
-  boost: 'audio/sfx/boost.ogg',
-  hit: 'audio/sfx/hit.ogg',
-  lap: 'audio/sfx/lap.ogg',
-  finish: 'audio/sfx/finish.ogg',
-  menu: 'audio/sfx/menu.ogg',
-  results: 'audio/sfx/results.ogg',
-  switch: 'audio/sfx/switch.ogg',
-};
+// grid는 count와 go를 이어 붙인 검토용 트랙이다.
+const SFX_FILES = { hit: 'audio/sfx/hit.ogg' };
+for (const [folder, names] of Object.entries({
+  drive: 'wind skid rev boost charge1 charge2 charge3 wall bump',
+  items: 'pickup mushroom shell spin banana slip star balloon splash',
+  events: 'count go lap last tick cheer finish menu',
+})) {
+  for (const name of names.split(' ')) SFX_FILES[name] = `audio/preview/${folder}/${name}.ogg`;
+}
 
-const ENGINE_FILES = ['audio/engine/engine-0.ogg', 'audio/engine/engine-1.ogg'];
-const THRUSTER_FILE = 'audio/engine/thruster.ogg';
+const ENGINE_FILES = ['audio/preview/drive/engine.ogg'];
+const THRUSTER_FILE = 'audio/preview/drive/jet.ogg';
 
 // 진행률 분모: 실제로 네트워크를 타는 작업 수 + 폰트 1
 const TOTAL_TASKS =
-  Object.keys(KART_FILES).length +
+  1 /* 공용 카트 */ +
   Object.keys(PROP_FILES).length +
   Object.keys(ITEM_FILES).length +
   Object.keys(TEXTURE_FILES).length +
@@ -152,58 +142,25 @@ function makeProgress(onProgress) {
 
 // ---- 카트 전처리 ------------------------------------------------------
 
-// 차체가 아닌(= 틴트 대상이 아닌) 노드: 바퀴 4개와 운전자 'character'.
-// 카트 GLB는 body/wheel/character가 머티리얼 하나('colormap')를 공유하므로
-// 노드 이름으로 구분해 차체 계열만 clone 후 틴트한다.
-const NON_CHASSIS_NAME = /(^|[-_ ])(wheel|tire|tyre|character|driver|person|helmet)([-_ ]|$)/i;
-
-function isChassisNode(obj, root) {
-  for (let n = obj; n && n !== root.parent; n = n.parent) {
-    if (n.name && NON_CHASSIS_NAME.test(n.name)) return false;
+// Frost는 미터 단위, -Z 전방. 아틀라스 위쪽 절반은 P1, 아래쪽은 P2.
+// 노드만 복제하고 지오메트리와 이미지 소스는 공유한다.
+function prepareKarts(scene) {
+  const red = scene;
+  const blue = scene.clone(true);
+  const paint = scene.getObjectByName('Chassis').material;
+  const bluePaint = paint.clone();
+  bluePaint.map = paint.map.clone();
+  bluePaint.map.offset.y = 0.5;
+  bluePaint.map.needsUpdate = true;
+  paint.map.anisotropy = bluePaint.map.anisotropy = TEXTURE_ANISOTROPY;
+  for (const model of [red, blue]) {
+    model.traverse(obj => {
+      if (!obj.isMesh) return;
+      obj.material = model === red ? paint : bluePaint;
+      obj.castShadow = obj.receiveShadow = true;
+    });
   }
-  return true;
-}
-
-// gltf.scene → 게임 규약에 맞춘 Group.
-// 반환 구조: wrapper(scale 2.1) > inner(rotation.y=π, 원본 노드 트리)
-// 바퀴 노드 이름(wheel-front-left 등)과 로컬 축은 그대로 유지된다(회전은 부모에만 적용).
-function prepareKart(scene, tintHex, label) {
-  const inner = scene;
-  inner.rotation.y = Math.PI; // 로컬 +Z 전방 → 게임 -Z 전방
-  inner.name = inner.name || `${label}-body-root`;
-
-  const wrapper = new THREE.Group();
-  wrapper.name = `kart-model-${label}`;
-  wrapper.scale.setScalar(KART_SCALE);
-  wrapper.add(inner);
-
-  const clonedBySource = new Map();
-  const tintOne = (mat) => {
-    if (!mat) return mat;
-    let cloned = clonedBySource.get(mat);
-    if (!cloned) {
-      cloned = mat.clone();
-      cloned.name = `${mat.name || 'kart'}-${label}`;
-      if (cloned.color) cloned.color.setHex(tintHex);
-      clonedBySource.set(mat, cloned);
-    }
-    return cloned;
-  };
-
-  let chassisMeshes = 0;
-  wrapper.traverse((obj) => {
-    if (!obj.isMesh) return;
-    obj.castShadow = true;
-    obj.receiveShadow = true;
-    if (!isChassisNode(obj, wrapper)) return; // 바퀴/운전자는 원본 머티리얼 그대로
-    chassisMeshes++;
-    obj.material = Array.isArray(obj.material) ? obj.material.map(tintOne) : tintOne(obj.material);
-  });
-
-  if (chassisMeshes === 0) {
-    console.warn(`[assets] ${label}: 차체 메시를 찾지 못해 틴트를 적용하지 못했습니다.`);
-  }
-  return wrapper;
+  return { red, blue };
 }
 
 // ---- 프롭 전처리 ------------------------------------------------------
@@ -396,13 +353,10 @@ export async function loadAssets(onProgress, audioContext) {
     console.warn('[assets] AudioContext 미전달 — 오디오 버퍼는 로드하지 않고 합성음 폴백을 사용합니다.');
   }
 
-  // 카트 (로드 즉시 전처리)
-  const kartTasks = Object.entries(KART_FILES).map(([key, file]) =>
-    progress.track(`kart ${key}`, async () => {
-      const gltf = await gltfLoader.loadAsync(BASE + file);
-      return [key, prepareKart(gltf.scene, KART_TINT[key], key)];
-    })
-  );
+  const kartTask = progress.track('Frost Formula', async () => {
+    const gltf = await gltfLoader.loadAsync(BASE + KART_FILE);
+    return prepareKarts(gltf.scene);
+  });
 
   // 프롭 ('auto' 팩의 리스케일 계수는 전부 로드된 뒤 가로등 실측으로 결정)
   const propKeys = Object.keys(PROP_FILES);
@@ -451,8 +405,8 @@ export async function loadAssets(onProgress, audioContext) {
 
   const fontTask = progress.track('font', () => installFont());
 
-  const [kartPairs, rawPropPairs, itemPairs, texPairs, sfxPairs, engineBuffers, thruster] = await Promise.all([
-    Promise.all(kartTasks),
+  const [kartModels, rawPropPairs, itemPairs, texPairs, sfxPairs, engineBuffers, thruster] = await Promise.all([
+    kartTask,
     Promise.all(propTasks),
     Promise.all(itemTasks),
     Promise.all(textureTasks),
@@ -462,8 +416,7 @@ export async function loadAssets(onProgress, audioContext) {
   ]);
   await fontTask;
 
-  const karts = { red: null, blue: null };
-  for (const pair of kartPairs) if (pair) karts[pair[0]] = pair[1];
+  const karts = kartModels ?? { red: null, blue: null };
 
   const rawProps = {};
   for (const key of propKeys) rawProps[key] = null;
@@ -491,18 +444,18 @@ export async function loadAssets(onProgress, audioContext) {
   for (const pair of sfxPairs) if (pair) sfx[pair[0]] = pair[1];
 
   // 반환 구조 (모든 슬롯은 개별적으로 null 일 수 있다):
-  //   karts   { red, blue }                          Group(scale 2.1) > inner(rot.y=π)
+  //   karts   { red, blue }                          Frost Formula (공용 GLB)
   //   props   { lightSquare … castleBarrel } 17종     Group(scale=팩 계수) > inner
   //   items   { box, orb }                            Group(scale) > inner(중심 정렬)
-  //   textures{ roadDark … wallOrange } 8종
-  //   sfx     { count … switch } 11종 / engine [2] / thruster
+  //   textures{ roadDark … wallWinter } 9종
+  //   sfx     SFX_FILES / engine [1] / thruster
   return {
     karts,
     props,
     items,
     textures,
     sfx,
-    engine: [engineBuffers[0] || null, engineBuffers[1] || null],
+    engine: engineBuffers,
     thruster: thruster || null,
   };
 }

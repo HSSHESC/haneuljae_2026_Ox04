@@ -8,9 +8,8 @@ Xbox 컨트롤러로 즐기는 2인 대전 3D 카트 레이싱. 브라우저에�
 ### 처음 설치하는 경우 (파이썬만 있으면 된다)
 
 `설치.bat` 파일 하나만 빈 폴더에 넣고 더블클릭한다. 게임 다운로드, 필요한 프로그램 설치(게임 폴더 안의
-`.venv`에만 설치된다), 손 인식 모델, 가상 컨트롤러 드라이버(ViGEmBus)까지 차례로 처리한다.
-드라이버를 설치했다면 안내에 따라 재부팅하고, 그다음부터는 같은 폴더에 생긴 `게임 실행.bat`을
-더블클릭하면 된다.
+`.venv`에만 설치된다), 손 인식 모델까지 차례로 처리하고 게임을 켠다. 드라이버는 필요 없다.
+그다음부터는 같은 폴더에 생긴 `게임 실행.bat`을 더블클릭하면 된다.
 
 ### 직접 실행
 
@@ -81,24 +80,19 @@ Xbox 컨트롤러를 연결하고 아무 버튼이나 누르면 인식된다. �
 WebAudio 합성음으로 되돌아가므로, 에셋 없이도 게임은 돌아간다.
 
 ```
+설치.bat            처음 설치용 (게임 다운로드 + 파이썬 패키지 + 모델)
+실행.bat            설치 후 실행용 (run.py 를 .venv 파이썬으로 띄운다)
+run.py              웹서버 + 손 인식 프로세스 실행기
 index.html          importmap + 부팅
-src/
-  main.js           상태 머신(타이틀→카운트다운→레이스→결과), 조립, 순위, 견인, 부스터 판정
-  tracks.js         맵 데이터 (순수 데이터: 제어점 · 테마 · 부스터 패드 위치)
-  track.js          스플라인에서 트랙 지오메트리 생성 (도로 · 연석 · 벽 · 프롭 · 장식)
-  kart.js           아케이드 물리, 드리프트, 랩 판정, 벽 슬라이드 충돌
-  view.js           체이스캠 2개 + 동적 분할화면
-  items.js          아이템 박스 · 발사체 · 설치물
-  input.js          Gamepad API 폴링 + 키보드 폴백 + 리매핑
-  hud.js            DOM 오버레이 HUD · 타이틀 · 결과 패널
-  audio.js          샘플 재생 + WebAudio 합성 폴백
-  assets.js         GLB/텍스처/오디오/폰트 로딩과 전처리
-  settings.js       설정 모달 (localStorage 저장)
-assets/             Kenney CC0 에셋 (CREDITS.md 참고)
+src/                게임 코드 (모듈별 설명은 src/README.md)
+handsteer/          웹캠 손 인식 → 가상 Xbox 패드 (handsteer/README.md)
+leaderboard/        리더보드 서버 + 순위표 화면 (leaderboard/README.md)
+assets/             Kenney CC0 에셋 (assets/README.md, CREDITS.md)
 design/             UI 시안 소스 (.dc.html) — 게임 실행에는 쓰이지 않는다
+docs/               개발 문서 — 모듈 간 계약, 에셋 배치 근거, 작업 큐
 ```
 
-모듈 간 계약은 `CONTRACTS.md`, 에셋 배치 근거는 `ASSETS-PLAN.md`에 적어 두었다.
+모듈 간 계약은 `docs/CONTRACTS.md`, 에셋 배치 근거는 `docs/ASSETS-PLAN.md`에 적어 두었다.
 
 ## 라이선스
 

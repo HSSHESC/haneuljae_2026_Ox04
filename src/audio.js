@@ -5,12 +5,14 @@
 // unlock()을 첫 입력(클릭/키다운/버튼) 핸들러에서 호출해 resume() 한다.
 
 const MAX_SPEED_FOR_PITCH = 55; // m/s, 엔진 피치 매핑 상한 (부스트 최고속 기준)
-const LOOP_EDGE_MARGIN = 0.05;  // s, 루프 이음매 클릭 방지용 loopStart/loopEnd 여유
 const ENGINE_BASE_SPEED = 38;   // m/s, 샘플 엔진 playbackRate 공식의 기준 속도
 
 const RESUME_RETRY_INTERVAL_MS = 1000; // ctx.state 재확인/resume() 재시도 스로틀 간격
-const RACE_IDLE_GAIN = 0.03;           // setRaceActive(false) 상태에서 덕킹할 엔진 게인(합성 경로 아이들 게인과 동일)
-const RACE_DUCK_TIME_CONSTANT = 0.1;   // setTargetAtTime 시간상수: ~3*tau(≈0.3s)에서 목표치에 사실상 도달
+const LEVELS = { rev: 0.46, cheer: 0.5, menu: 0.65, count: 0.88, go: 0.95, finish: 0.85 };
+const FALLBACK = {
+  mushroom: 'use', banana: 'use', shell: 'use', balloon: 'use', star: 'use',
+  wall: 'hit', bump: 'hit', slip: 'hit', splash: 'hit', last: 'lap', tick: 'switch',
+};
 
 export class AudioEngine {
   constructor() {
@@ -21,10 +23,12 @@ export class AudioEngine {
     this._unlocked = false;
     this._engines = new Map(); // karts 배열 인덱스 -> per-kart persistent engine nodes
     this._lastResumeAttempt = 0; // performance.now()/Date.now() 기준, resume() 재시도 스로틀용
-    this._raceActive = true;     // setRaceActive(false)면 엔진 게인을 RACE_IDLE_GAIN으로 덕킹(타이틀/카운트다운/결과 화면용)
-
-    // provideBuffers()로 채워지는 샘플 자산 (없으면 전부 null → 기존 합성 유지)
-    this._sampleSfx = null;      // { count, go, pickup, use, boost, hit, lap, finish, menu, results, switch }
+    this._raceActive = false;
+    this._sampleSfx = null;
+    this._voices = new Map();
+    this._lastPlay = new Map();
+    this._loops = new Map();
+    this._song = null;
     this._engineBuffers = null;  // AudioBuffer[] (카트 인덱스별 루프 소재)
     this._thrusterBuffer = null; // AudioBuffer
 
@@ -33,6 +37,14 @@ export class AudioEngine {
     this.master = this.ctx.createGain();
     this.master.gain.value = this._volume;
     this.master.connect(this.ctx.destination);
+    for (const key of ['music', 'motor', 'effects']) {
+      this[key] = this.ctx.createGain();
+      this[key].connect(this.master);
+    }
+    // 긴 곡은 현재 곡 하나만 스트리밍한다.
+    this._player = new Audio();
+    this._player.loop = true;
+    this.ctx.createMediaElementSource(this._player).connect(this.music);
 
     this._noiseBuffer = this._makeNoiseBuffer(2.0);
   }
@@ -42,6 +54,7 @@ export class AudioEngine {
   unlock() {
     if (!this.ctx) return;
     this._unlocked = true;
+    if (this._song) this._player.play().catch(() => {});
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
@@ -57,20 +70,60 @@ export class AudioEngine {
     this.master.gain.setTargetAtTime(this._volume, now, 0.05);
   }
 
-  // 레이스가 실제로 진행 중인지 알린다(타이틀/카운트다운/일시정지/결과 화면 등에서는 false).
-  // false인 동안에는 update()가 매 프레임 불려도 엔진 게인이 RACE_IDLE_GAIN으로 덕킹된다
-  // (약 0.3초 페이드, setTargetAtTime 시간상수 기준). true로 돌아오면 기존처럼 speed 비례 게인을 쓴다.
-  // 기존 공개 API(unlock/setVolume/provideBuffers/update/play/context)는 그대로이며 이 메서드는 추가분이다.
-  setRaceActive(active) {
-    this._raceActive = !!active;
+  setMix({ music, motor, effects }) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.music.gain.setTargetAtTime(music, now, 0.04);
+    this.motor.gain.setTargetAtTime(motor, now, 0.04);
+    this.effects.gain.setTargetAtTime(effects, now, 0.04);
   }
 
-  // ---- 에셋 주입 (assets.js 로드 결과) --------------------------------
+  setMusic(song) {
+    if (!this.ctx || this._song === song) return;
+    this._song = song;
+    this._player.pause();
+    if (!song) return;
+    this._player.src = `assets/audio/preview/music/${song}.ogg`;
+    if (this._unlocked || this.ctx.state === 'running') this._player.play().catch(() => {});
+  }
+
+  stopEffects() {
+    for (const source of this._voices.keys()) source.stop();
+    this._voices.clear();
+    this._lastPlay.clear();
+  }
+
+  setRaceActive(active) {
+    if (!this.ctx || this._raceActive === active) return;
+    this._raceActive = active;
+    if (!active) this._teardownEngines();
+  }
+
+  _loop(name, target, output) {
+    const buffer = this._sampleSfx?.[name];
+    if (!buffer) return;
+    let loop = this._loops.get(name);
+    if (!loop) {
+      if (!target) return;
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(gain).connect(output);
+      source.start();
+      loop = { source, gain };
+      this._loops.set(name, loop);
+    }
+    if (loop.target === target) return;
+    loop.target = target;
+    loop.gain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.06);
+  }
 
   provideBuffers({ sfx, engine, thruster } = {}) {
     if (!this.ctx) return;
     this._sampleSfx = sfx || null;
-    // assets.js는 실패한 슬롯을 null로 채운 배열을 준다([null, null]도 length 2).
+    // assets.js는 실패한 슬롯을 null로 채운 배열을 준다.
     // 그대로 받으면 buffer=null인 BufferSource가 만들어져 "에러 없이 무음"이 된다 —
     // null을 걸러내고, 남은 게 없으면 합성 엔진음으로 폴백한다.
     const engineList = Array.isArray(engine) ? engine.filter(Boolean) : [];
@@ -89,6 +142,11 @@ export class AudioEngine {
       }
     }
     this._engines.clear();
+    for (const { source, gain } of this._loops.values()) {
+      this._disposeNode(source);
+      this._disposeNode(gain);
+    }
+    this._loops.clear();
   }
 
   _disposeNode(node) {
@@ -103,16 +161,26 @@ export class AudioEngine {
 
   // ---- 매 프레임 엔진음/스키드음 갱신 ---------------------------------
 
-  update(karts) {
+  update(karts, shellActive = false) {
     if (!this.ctx || !karts) return;
     // 게임패드 전용 세션 안전장치: unlock()은 main.js가 'pointerdown'/'keydown'에서만 부르므로
     // 게임패드만 쓰는 세션에서는 영원히 호출되지 않을 수 있다. update()는 입력 종류와 무관하게
     // 매 프레임 불리므로, 여기서 suspended 여부를 스로틀링하며 재확인해 resume()을 재시도한다.
     this._tryResume();
-    // 더 이상 존재하지 않는(사라진) 인덱스의 엔진은 그대로 두어도 무해하나,
-    // karts 길이가 줄어드는 경우는 없다고 가정(게임 규칙상 2인 고정).
+    if (!this._raceActive) return;
+    const speed = Math.max(Math.abs(karts[0]?.speed || 0), Math.abs(karts[1]?.speed || 0));
+    this._loop('wind', Math.min(0.6, Math.max(0, (speed - 12) / 70)), this.motor);
+    this._loop('spin', shellActive ? 0.6 : 0, this.effects);
     for (let i = 0; i < karts.length; i++) {
       this._updateEngineChannel(i, karts[i]);
+    }
+    // 1인 모드로 바뀌면 카트 수가 줄어든다 — 남은 엔진 채널은 마지막 소리로 계속 울리므로 무음으로 내린다.
+    for (const [i, eng] of this._engines) {
+      if (i < karts.length) continue;
+      const now = this.ctx.currentTime;
+      (eng.sampleMode ? eng.sampleGain : eng.gain).gain.setTargetAtTime(0.0001, now, 0.1);
+      if (eng.thrusterGain) eng.thrusterGain.gain.setTargetAtTime(0.0001, now, 0.1);
+      eng.skidGain.gain.setTargetAtTime(0.0001, now, 0.1);
     }
   }
 
@@ -135,7 +203,6 @@ export class AudioEngine {
       ? this._createSampleEngineNodes(i, now)
       : this._createSynthEngineNodes(now);
 
-    // 스키드(드리프트) 노이즈는 샘플 제공 여부와 무관하게 항상 합성 유지.
     const skidNodes = this._createSkidNodes(now);
 
     eng = { ...engineNodes, ...skidNodes };
@@ -170,7 +237,7 @@ export class AudioEngine {
     osc2.connect(osc2Gain);
     osc2Gain.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+    gain.connect(this.motor);
 
     osc.start(now);
     osc2.start(now);
@@ -185,14 +252,13 @@ export class AudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
-    this._applyLoopBounds(source, buffer);
     source.playbackRate.value = 0.6;
 
     const gain = ctx.createGain();
     gain.gain.value = 0.0001;
     source.connect(gain);
-    gain.connect(this.master);
-    source.start(now);
+    gain.connect(this.motor);
+    source.start(now, i * buffer.duration * 0.37);
 
     let thrusterSource = null;
     let thrusterGain = null;
@@ -200,30 +266,22 @@ export class AudioEngine {
       thrusterSource = ctx.createBufferSource();
       thrusterSource.buffer = this._thrusterBuffer;
       thrusterSource.loop = true;
-      this._applyLoopBounds(thrusterSource, this._thrusterBuffer);
 
       thrusterGain = ctx.createGain();
       thrusterGain.gain.value = 0.0001;
       thrusterSource.connect(thrusterGain);
-      thrusterGain.connect(this.master);
+      thrusterGain.connect(this.motor);
       thrusterSource.start(now);
     }
 
     return { sampleMode: true, sampleSource: source, sampleGain: gain, thrusterSource, thrusterGain };
   }
 
-  _applyLoopBounds(source, buffer) {
-    const dur = buffer && buffer.duration;
-    if (!dur || dur <= LOOP_EDGE_MARGIN * 2) return; // 너무 짧으면 전체 길이 그대로 루프
-    source.loopStart = LOOP_EDGE_MARGIN;
-    source.loopEnd = dur - LOOP_EDGE_MARGIN;
-  }
-
   _createSkidNodes(now) {
     const ctx = this.ctx;
 
     const skidSource = ctx.createBufferSource();
-    skidSource.buffer = this._noiseBuffer;
+    skidSource.buffer = this._sampleSfx?.skid || this._noiseBuffer;
     skidSource.loop = true;
 
     const skidFilter = ctx.createBiquadFilter();
@@ -236,7 +294,7 @@ export class AudioEngine {
 
     skidSource.connect(skidFilter);
     skidFilter.connect(skidGain);
-    skidGain.connect(this.master);
+    skidGain.connect(this.motor);
     skidSource.start(now);
 
     return { skidSource, skidFilter, skidGain };
@@ -252,20 +310,17 @@ export class AudioEngine {
     const t = Math.max(0, Math.min(1, speed / MAX_SPEED_FOR_PITCH));
     const boosting = (kart.boostTimer || 0) > 0;
 
-    // 레이스 비활성(타이틀/카운트다운/일시정지/결과 등) 동안에는 speed 비례 게인 대신
-    // RACE_IDLE_GAIN으로 덕킹한다 — main.js가 setRaceActive(false)를 부르지 않는 한
-    // 기존과 동일하게 동작한다(this._raceActive 기본값 true).
-    const duckTau = this._raceActive ? 0.06 : RACE_DUCK_TIME_CONSTANT;
+    const duckTau = 0.06;
 
     if (eng.sampleMode) {
       const rate = 0.6 + (speed / ENGINE_BASE_SPEED) * 1.1;
       eng.sampleSource.playbackRate.setTargetAtTime(rate, now, 0.06);
 
-      const engineGain = this._raceActive ? (0.35 + t * 0.5) : RACE_IDLE_GAIN;
+      const engineGain = 0.32 + t * 0.45;
       eng.sampleGain.gain.setTargetAtTime(engineGain, now, duckTau);
 
       if (eng.thrusterGain) {
-        const thrusterTarget = (this._raceActive && boosting) ? 0.55 : 0.0001;
+        const thrusterTarget = boosting ? 0.55 : 0.0001;
         eng.thrusterGain.gain.setTargetAtTime(thrusterTarget, now, boosting ? 0.05 : 0.15);
       }
     } else {
@@ -277,7 +332,7 @@ export class AudioEngine {
       eng.filter.frequency.setTargetAtTime(300 + t * 3200, now, 0.06);
 
       const idleGain = 0.03;
-      const engineGain = this._raceActive ? (idleGain + t * 0.2) : RACE_IDLE_GAIN;
+      const engineGain = idleGain + t * 0.2;
       eng.gain.gain.setTargetAtTime(engineGain * this._volumeSafety(), now, duckTau);
     }
 
@@ -299,33 +354,34 @@ export class AudioEngine {
   // ---- 효과음 -----------------------------------------------------
 
   play(name) {
-    if (!this.ctx) return;
-    if (this.ctx.state === 'suspended') {
-      // 아직 unlock 전이면 재생 시도는 하되(브라우저가 막으면 조용히 무시됨) resume도 같이 시도
-      this.ctx.resume().catch(() => {});
-    }
-
-    const sampleBuffer = this._sampleSfx && this._sampleSfx[name];
-    if (sampleBuffer) {
-      this._playSampleOneShot(sampleBuffer);
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const cooldown = name === 'bump' || name === 'wall' ? 0.35 : 0.06;
+    if (now - (this._lastPlay.get(name) ?? -Infinity) < cooldown) return;
+    this._lastPlay.set(name, now);
+    const buffer = this._sampleSfx?.[name];
+    if (!buffer) {
+      this._sfx[FALLBACK[name] || name]?.();
       return;
     }
 
-    const fn = this._sfx[name];
-    if (fn) fn.call(this); // 미지 이름은 조용히 무시(둘 다 없으면 아무 것도 안 함)
-  }
-
-  _playSampleOneShot(buffer, gain = 1) {
-    const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-
-    const g = ctx.createGain();
-    g.gain.value = gain;
-
-    src.connect(g);
-    g.connect(this.master); // master가 볼륨을 적용 → setVolume과 일관
-    src.start(ctx.currentTime);
+    // 두 플레이어의 효과가 겹쳐도 출발·완주 신호는 남긴다.
+    if (this._voices.size >= 10) {
+      for (const [source, key] of this._voices) {
+        if (key === 'count' || key === 'go' || key === 'finish') continue;
+        source.stop();
+        this._voices.delete(source);
+        break;
+      }
+    }
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = this.ctx.createGain();
+    gain.gain.value = LEVELS[name] ?? 0.75;
+    source.connect(gain).connect(name === 'rev' ? this.motor : this.effects);
+    this._voices.set(source, name);
+    source.onended = () => this._voices.delete(source);
+    source.start(now);
   }
 
   get _sfx() {
@@ -368,7 +424,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(this.effects);
     osc.start(start);
     osc.stop(start + duration + 0.05);
   }
@@ -387,7 +443,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(this.effects);
     osc.start(start);
     osc.stop(start + duration + 0.05);
   }
@@ -405,7 +461,7 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(this.effects);
     osc.start(start);
     osc.stop(start + duration + 0.05);
   }
@@ -433,7 +489,7 @@ export class AudioEngine {
 
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.master);
+    g.connect(this.effects);
     src.start(start);
     src.stop(start + duration + 0.05);
   }

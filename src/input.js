@@ -1,8 +1,7 @@
-// src/input.js — Gamepad(Xbox 표준 매핑) 폴링 + 키보드 폴백 + edge 검출 + 리매핑 + rumble.
+// src/input.js — 손 인식 입력(handsteer, SSE) + Gamepad(Xbox 표준 매핑) 폴링 + 키보드 폴백 + edge 검출 + 리매핑 + rumble.
+// 플레이어 i 의 입력은 손 인식 → 게임패드 → 키보드 순으로 있는 것을 쓴다.
 // 메뉴(타이틀/결과 화면) 조작용 4방향 + 확인/취소 edge도 여기서 만든다(getMenuInput()).
 // CONTRACTS.md 명세를 따른다. 다른 모듈을 import하지 않는다.
-
-const DEADZONE = 0.15;
 
 // 표준 Gamepad 매핑(Xbox) 기본 버튼/축 인덱스.
 // steerAxis: 좌스틱 X, throttle/brake: RT/LT(버튼 value 0..1), useItem: X, pause: Menu(Start)
@@ -29,8 +28,24 @@ const MENU_REPEAT_RATE = 0.13;  // 이후 반복 간격
 const MENU_STICK_ON = 0.55;     // 좌스틱 눌림 판정
 const MENU_STICK_OFF = 0.30;    // 좌스틱 해제 판정(히스테리시스)
 
-function applyDeadzone(v, dz = DEADZONE) {
-  return Math.abs(v) < dz ? 0 : v;
+// 손 인식(handsteer/hand_steering.py)이 http://localhost:<streamPort>/input 으로 보내는 P1/P2 입력.
+// 메시지가 이 시간보다 오래 끊기면 손 인식이 꺼진 것으로 보고 게임패드·키보드로 넘어간다(1초마다 살아 있음 신호가 온다).
+const HAND_TIMEOUT_MS = 2500;
+const HAND_KEYS = ['p1', 'p2'];
+
+function connectHand(target) {
+  // run.py 가 쓰는 runtime.json 으로 손 인식이 켜졌는지와 포트를 안다. 키보드 모드면 연결하지 않는다.
+  fetch(`runtime.json?t=${Date.now()}`, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null), () => null)
+    .then((rt) => {
+      if (rt && rt.handSteering === false) return;
+      const port = (rt && rt.streamPort) || 8090;
+      const es = new EventSource(`http://localhost:${port}/input`);   // 끊기면 브라우저가 알아서 다시 붙는다
+      es.onmessage = (e) => {
+        try { target.state = JSON.parse(e.data); target.at = performance.now(); } catch (err) { /* 무시 */ }
+      };
+    })
+    .catch(() => {});
 }
 
 function emptyInput() {
@@ -99,6 +114,12 @@ export class InputManager {
 
     this._connectedCount = 0;
 
+    // 손 인식 입력: 최신 상태와 받은 시각, 버튼별로 이미 반영한 누름 횟수
+    this._hand = { state: null, at: -Infinity };
+    this._handSeen = [{}, {}];
+    this._handNow = [null, null];
+    connectHand(this._hand);
+
     // poll(dt) 미전달 시 내부 시계로 dt를 계산하기 위한 마지막 폴 시각
     this._lastPollTime = null;
   }
@@ -116,6 +137,21 @@ export class InputManager {
     }
 
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+
+    // 손 인식: 이번 프레임에 새로 눌린 버튼 집합을 만든다(누름 횟수가 바뀐 버튼).
+    const handAlive = this._hand.state && performance.now() - this._hand.at < HAND_TIMEOUT_MS;
+    for (let i = 0; i < 2; i++) {
+      const h = handAlive ? this._hand.state[HAND_KEYS[i]] : null;
+      if (!h) { this._handNow[i] = null; continue; }
+      const seen = this._handSeen[i];
+      const fresh = new Set();
+      for (const [b, n] of Object.entries(h.presses || {})) {
+        if (seen[b] !== undefined && n !== seen[b]) fresh.add(b);
+        seen[b] = n;
+      }
+      this._handNow[i] = { h, fresh };
+    }
+    const handPressed = (b) => this._handNow.some((x) => x && x.fresh.has(b));
 
     // listenForButton 처리: 어떤 패드든 새로 눌린 버튼을 1회 감지
     if (this._listenCallback) {
@@ -151,7 +187,7 @@ export class InputManager {
       }
       this._prevGamepadButtons[p] = snap;
     }
-    this._connectedCount = connected;
+    this._connectedCount = connected + this._handNow.filter(Boolean).length;   // 손 인식 자리도 센다
 
     // anyStartPressed 용 edge: 어떤 패드든 Menu(Start) 또는 A, 혹은 키보드 Enter
     // (메뉴 confirm과 동일 소스 — §B-5)
@@ -167,7 +203,8 @@ export class InputManager {
       }
     }
     const enterPressed = !!this._keys['Enter'];
-    const anyStartEdge = (anyStartRaw && !this._prevAnyStart) || (enterPressed && !this._prevKeyboardEnter);
+    const anyStartEdge = (anyStartRaw && !this._prevAnyStart) || (enterPressed && !this._prevKeyboardEnter)
+      || handPressed('A') || handPressed('START');
     this._prevAnyStart = anyStartRaw;
     this._prevKeyboardEnter = enterPressed;
     this._anyStartEdge = anyStartEdge;
@@ -183,7 +220,8 @@ export class InputManager {
       if (bBtn && bBtn.pressed) { anyBackRaw = true; break; }
     }
     const backspacePressed = !!this._keys['Backspace'];
-    this._backEdge = (anyBackRaw && !this._prevAnyBack) || (backspacePressed && !this._prevKeyboardBack);
+    this._backEdge = (anyBackRaw && !this._prevAnyBack) || (backspacePressed && !this._prevKeyboardBack)
+      || handPressed('B');
     this._prevAnyBack = anyBackRaw;
     this._prevKeyboardBack = backspacePressed;
 
@@ -194,9 +232,14 @@ export class InputManager {
 
     // 플레이어별 입력 계산 (주행용 — drift 필드 없음)
     for (let i = 0; i < 2; i++) {
-      const gp = pads[i];
+      const hand = this._handNow[i];
+      const gp = hand ? null : pads[i];
       let out;
-      if (gp) {
+      if (hand) {
+        const { h, fresh } = hand;
+        out = { throttle: h.throttle, brake: h.brake, steer: h.steer,
+          useItem: fresh.has('X') || fresh.has('LB'), pause: fresh.has('START') };
+      } else if (gp) {
         out = this._readGamepad(gp);
       } else {
         out = this._readKeyboard(i);
@@ -207,13 +250,14 @@ export class InputManager {
       this._prevUseItem[i] = out.useItem;
 
       // 키보드 Esc는 이미 edge 계산됨(공용, escEdge)
-      const pauseEdge = gp ? (out.pause && !this._prevPause[i]) || escEdge : escEdge;
+      const pauseEdge = gp || hand ? (out.pause && !this._prevPause[i]) || escEdge : escEdge;
       this._prevPause[i] = out.pause;
 
       this._cache[i] = {
         throttle: out.throttle,
         brake: out.brake,
         steer: out.steer,
+        stale: !!hand && !!hand.h.stale,   // 손을 놓쳐 유지 중인 옛 조향 — 타이틀에서는 0으로 본다
         useItem: useItemEdge,
         pause: pauseEdge,
       };
@@ -248,6 +292,14 @@ export class InputManager {
       if (ax0 > stickRightMag) stickRightMag = ax0;
       if (-ax1 > stickUpMag) stickUpMag = -ax1;
       if (ax1 > stickDownMag) stickDownMag = ax1;
+    }
+
+    // 손 인식 조향도 좌스틱처럼 메뉴 좌우로 쓴다(놓쳐서 유지 중인 값은 뺀다).
+    for (const x of this._handNow) {
+      if (!x || x.h.stale) continue;
+      const s = x.h.steer || 0;
+      if (-s > stickLeftMag) stickLeftMag = -s;
+      if (s > stickRightMag) stickRightMag = s;
     }
 
     const latch = this._stickLatch;
@@ -307,8 +359,7 @@ export class InputManager {
 
   _readGamepad(gp) {
     const m = this.mapping;
-    const axisVal = gp.axes[m.steerAxis] || 0;
-    const steer = applyDeadzone(axisVal);
+    const steer = gp.axes[m.steerAxis] || 0;
 
     const throttleBtn = gp.buttons[m.throttle];
     const brakeBtn = gp.buttons[m.brake];

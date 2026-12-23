@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>한어울 그랑프리 · 사운드 체크</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#fff9ef;background:radial-gradient(ellipse at 24% 0,#143f42,transparent 630px),#08181e;font:15px 'Segoe UI','Malgun Gothic',sans-serif}
+main{max-width:1100px;margin:auto;padding:40px 24px 100px}
+small,.id,output{font:600 12px Consolas,monospace;color:#98b7bd;letter-spacing:.04em}
+header small{color:#ffd38a;letter-spacing:.17em}
+h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.055em;margin:8px 0}
+p{color:#c1d4d5;line-height:1.7;margin:6px 0 20px}
+button,a,input{font:inherit}
+button,a{cursor:pointer;border-radius:9px;background:#20414a;color:white;padding:10px 14px;font-weight:700;border:1px solid #ffffff19;text-decoration:none}
+button:hover,a:hover{border-color:#ffcf80}
+button.on,.accent{color:#102029;background:#ffd180}
+#bar,nav,.flex{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#bar{position:sticky;top:0;z-index:2;background:#0b242c;border-block:1px solid #ffffff25;padding:14px 8px}
+#bar label{display:flex;align-items:center;gap:8px;font-size:13px}
+input[type=range]{accent-color:#f6bb65;cursor:pointer;min-width:0}
+#mix{accent-color:#ffca77;width:17px;height:17px}
+#save{margin-left:auto}
+nav{margin:24px 0 12px}
+nav button{background:transparent;border-radius:22px}
+#status{font-size:13px;color:#a6c8ce;flex:1 0 100%}
+article{display:grid;align-items:center;grid-template-columns:32px 48px minmax(168px,1fr) minmax(150px,1fr) 90px 74px;gap:12px;padding:16px 14px;border:1px solid #ffffff15;background:#102932;border-radius:14px;margin:9px 0}
+article.playing{background:#133c41;border-color:#74e8c6}
+article.playing .start{background:#89f0d1}
+.start{background:#fff0cb;color:#142329;border-radius:50%;width:44px;height:44px;padding:0;font-size:17px}
+.info b{display:block;font-size:17px;letter-spacing:-.025em}
+.info small{display:block;margin-top:5px}
+.track{width:100%}
+.range{display:grid;gap:4px;text-align:center}
+.range output{font-weight:400}
+a{text-align:center;font-size:13px;padding:8px}
+.memo{grid-column:3/-1;display:flex;gap:8px}
+.memo button{font-size:12px;color:#aed2d5;padding:6px 10px;white-space:nowrap}
+.memo input{min-width:0;flex:1;padding:7px 10px;border-radius:6px;background:#081a2088;color:white;border:1px solid #ffffff12;font-size:13px}
+input::placeholder{color:#87a3aa}
+.review{grid-column:3/-1;background:#081b21;border-left:3px solid #f2bf6d;border-radius:6px;padding:12px 14px;line-height:1.6;font-size:14px;overflow-wrap:anywhere}
+.review strong{color:#ffd180;margin-right:10px}
+.review p{margin:5px 0 9px;font-size:14px;color:#9de6d2}
+.review button{padding:6px 10px;font-size:13px;margin-right:6px}
+@media(max-width:760px){
+ main{padding:20px 10px 60px}article{grid-template-columns:22px 42px 1fr 64px;gap:9px;padding:12px 8px}
+ .range{grid-column:1/4;grid-row:2}
+ .volume{grid-column:4;grid-row:2}
+ .memo,.review{grid-column:1/-1}
+ #save{margin:0}
+ #bar,nav{gap:6px}
+ button{padding:8px;font-size:13px}
+}
+</style>
+<main>
+<header><small>❄　FROST FORMULA　 /　 AUDIO 10</small>
+<h1>한어울 그랑프리 사운드 체크</h1>
+<p>준비 신호 세 번과 출발음에 같은 오락실 부저 음색을 적용했습니다. 각 트랙 아래에서 원본과 수정본을 비교해 보세요.<br>
+10차 의견은 수정할 곳에서 ‘시점 넣기’를 누르고 메모한 뒤 의견을 파일로 저장하세요.</p></header>
+<div id="bar">
+<button class="accent" id="demo">▶ 레이스 믹스</button>
+<button id="turbo">부스트</button>
+<button id="stop">■ 모두 정지</button>
+<label><input id="mix" type="checkbox">겹쳐 듣기</label>
+<label>전체 음량<input id="master" type="range" value="58" style="width:88px"></label>
+<button id="save">의견 저장 ↓</button>
+<div id="status" aria-live="polite">재생 대기 중</div>
+</div>
+<nav></nav><div id="list"></div>
+<p>반복 표시가 있는 소리는 정지할 때까지 이어집니다. 메모는 이 브라우저에 임시 보관됩니다. 게임에 적용한 음원을 들을 수 있습니다. 출발 신호 합본은 미리듣기용입니다.</p>
+</main>
+<script src="tracks.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const groups={music:'배경음악',drive:'주행',items:'아이템',events:'레이스·메뉴'};
+const firstNotes={
+  "race": "[0:07.2] 여기 이전에 비해 너무 멜로디가 장난스러움거 같음[0:17.8] 여기는 좋아",
+  "bump": "좀더 둔탁하게",
+  "star": "너무 길어. 얘도 어차피 시각 있으니까 1회성 효과음으로 해",
+  "count": "소리 너무 작고 좀 뭐랄까 약해. 띵 하게 세게 해봐",
+  "go": "너무 높음",
+  "lap": "이거 약간 띠리링 말고 한번만 또롬 하는 느낌으로",
+  "last": "이거도 너무 뭐랄까 그냥 다 몽환적이야. 그냥 확실하게 신호음은",
+  "menu": "얘는 그냥 메뉴 이동이랑 합쳐"
+};
+const changes={
+ race:'6~16.5초에 낮은 브라스와 긴 음을 사용했습니다. 17.8초의 멜로디는 유지했습니다.',
+ bump:'높은 금속음을 걷어내고 낮고 짧은 충격음을 강조했습니다.',
+ star:'4초 반복음을 0.62초짜리 단발 효과음으로 줄였습니다.',
+ count:'첫 타격을 선명하게 하고 신호를 약 6dB 키웠습니다.',
+ go:'높은 화음 대신 낮은 음역의 짧은 출발음을 넣었습니다.',
+ grid:'25번과 26번 신호에 맞춰 전체 카운트다운도 다시 만들었습니다.',
+ lap:'세 음을 한 번에 둥글게 올라가는 알림음으로 바꿨습니다.',
+ last:'잔향 없이 짧고 긴 두 번의 신호로 구분했습니다.',
+ menu:'34번 메뉴 결정을 33번 이동음으로 통합했습니다.'
+};
+const secondNotes={
+  "grid": "출발 신호랑 출발!이랑 바꿔봐. 낮게 울리는게 먼저임",
+  "lap": "약간 먹먹하다 소리가. 좀더 경쾌하게",
+  "last": "이거 랩 통과도 나오고 같이 동시에약간 띠리리링 하는 알람음 같은거도 같이 나오게 넣어",
+  "cheer": "좀 바람소리같음 이거. 함성처럼 바꿔봐.",
+  "finish": "따라라라랑 하지 말고 빠밤 하는 느낌으로 트럼펫 넣어서"
+};
+const secondChanges={
+ count:'27번 의견에 맞춰 낮은 화음을 먼저 울립니다.',
+ go:'출발 순간에 높은 신호를 한 번 울립니다.',
+ grid:'낮은 신호가 세 번 울린 뒤 높은 출발음이 나옵니다.',
+ lap:'한 번 올라가는 느낌을 살리고, 음역을 높여 첫 소리를 선명하게 했습니다.',
+ last:'랩 통과음과 동시에 네 음이 올라가는 알람을 겹쳤습니다.',
+ cheer:'서로 다른 높이의 환호 58개에 박수와 휘파람을 섞었습니다.',
+ finish:'트럼펫 화음을 짧게 한 번, 길게 한 번 울립니다.'
+};
+const thirdNotes={
+  "go": "아 이거 좀 약해 소리가. 좀더 강하게 울리게 해봐",
+  "lap": "아 좀 퉁기는데 일단 바꿔보고 별로면 그냥 3차로 갈게",
+  "cheer": "이거는 뭐라그러냐 그냥 아파하는거 같은데. 좀더 다양한 음역대랑 길이를 섞어봐"
+};
+const thirdChanges={
+ go:'높은 출발음에 한 옥타브 낮은 소리와 타격음을 겹치고, 0.68초로 길게 울리게 했습니다.',
+ grid:'앞의 세 신호는 유지하고 마지막 출발음만 바꿨습니다.',
+ lap:'음높이가 튀지 않도록 한 음으로 고정하고 첫소리를 부드럽게 다듬었습니다.',
+ last:'4차 랩 통과음에 기존 네 음 알람을 겹쳤습니다.',
+ cheer:'낮고 짧은 구호부터 높은 환호까지 126개를 섞고, 박수와 휘파람의 간격을 달리했습니다.'
+};
+const fourthNotes={
+  "go": "좀더 높게끔 화음 신경쓰고.",
+  "last": "아 약간 띠리리링 말고 경고하는 거 같은 느낌으로 띠링띠링 하게"
+};
+const fourthChanges={
+ go:'출발음을 높이고 카운트다운과 같은 다장조의 솔·도·미 화음으로 맞췄습니다.',
+ grid:'앞의 세 신호는 그대로 두고 출발 순간에 5차 화음이 울립니다.',
+ last:'랩 통과음 위로 짧은 ‘띠링’ 경고가 두 번 울립니다.'
+};
+const fifthNotes={
+  "go": "아직도 낮아 더 높게 음을",
+  "grid": "출발 카운트 다운 전체적으로 소리 더 높여",
+  "last": "세번 율리게 해"
+};
+const fifthChanges={
+ count:'27번에 맞춰 세 번 울리는 기본 신호도 도에서 미로 4반음 올렸습니다.',
+ go:'출발음의 중심음을 1319Hz로 높이고 미·솔♯·시 화음을 썼습니다.',
+ grid:'세 신호와 출발음을 모두 4반음 올리고 전체 음량도 키웠습니다. 마지막 신호는 앞의 세 번보다 한 옥타브 높습니다.',
+ last:'기존 간격을 유지해 띠링 소리를 세 번 울립니다.'
+};
+const sixthNotes={
+  "go": "이게 ㅅㅂ 뭐냐 중국풍으로 만드냐 그냥 높게 하라는게 힘들어?"
+};
+const seventhNotes={go:'너무 높음. 그니까 소리 피치만 바꾸지 말고 파형도 바꾸라고'};
+const eighthNotes={go:'그니까 지금 띵 하고 소리가 약하잖아 세게 만들라고 / 모던하게 말고 좀'};
+const ninthNotes={count:'음 그런 느낌으로 출발전에 울리는 신호도 다듬어봐'};
+const latest={
+ count:'출발 부저보다 한 옥타브 낮은 523Hz로, 첫 타격을 살리고 0.32초로 짧게 끊었습니다.',
+ grid:'낮은 부저 세 번 뒤에 9차 출발음이 길게 울립니다. 신호 간격은 1초입니다.'
+};
+const eighthChanges={
+ go:'사각파에 낮은 옥타브와 킥을 더했습니다. 첫 타격부터 끝까지 힘 있게 울리다가 짧게 끊깁니다.',
+ grid:'기존 카운트다운 세 번 뒤에 오락실 스타일 출발 부저가 울립니다.'
+};
+const seventhChanges={
+ go:'1600Hz에서 1047Hz로 낮추고, 삼각파를 부드럽게 다듬었습니다. 첫 타의 배음은 빠르게 줄고 끝은 서서히 사라집니다.',
+ grid:'앞의 세 신호는 유지하고 마지막에 새 출발음을 넣었습니다.'
+};
+const sixthChanges={
+ go:'화음과 저음 타격을 빼고 1600Hz 단음 하나만 0.55초간 울립니다.',
+ grid:'앞의 세 신호를 유지하고 마지막 출발음만 교체했습니다.'
+};
+const saved='frost-audio-notes-v10';
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(saved))||{}}catch{}
+const el=(tag,parent,text,cls='')=>{
+ const x=document.createElement(tag);x.textContent=text;x.className=cls;parent.append(x);return x;
+};
+const fmt=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0');
+const id=i=>String(i+1).padStart(2,'0');
+const sounds={};
+const compare=new Audio();
+compare.onended=update;
+let jetTimer;
+function update(){
+ const playing=[];
+ for(const s of Object.values(sounds)){
+  const run=!s.a.paused;
+  s.row.classList.toggle('playing',run);
+  s.btn.textContent=run?'Ⅱ':'▶';
+  s.btn.setAttribute('aria-label',s.name+(run?' 일시정지':' 재생'));
+  if(run)playing.push(s.name);
+ }
+ $('#status').textContent=playing.length?'재생 중　'+playing.join(' · '):'재생 대기 중';
+}
+function stop(s){s.a.pause();s.a.currentTime=0}
+function stopAll(){compare.pause();clearTimeout(jetTimer);Object.values(sounds).forEach(stop);update()}
+function play(s,reset=true){
+ if(!compare.paused)compare.pause();
+ if(reset)s.a.currentTime=0;
+ s.a.play().catch(e=>{if(e.name!=='AbortError')$('#status').textContent=s.name+' 재생 실패 · Chrome에서 다시 열어 주세요.'});
+}
+function gain(s){s.a.volume=($('#master').value/100)*(s.vol.value/100)}
+let comparing=null;
+$('#master').oninput=()=>{
+ Object.values(sounds).forEach(gain);
+ if(comparing)compare.volume=comparing.volume;
+};
+for(const [i,t] of tracks.entries()){
+ const [group,file]=t.file.split('/');
+ const key=file.split('.')[0];
+ const a=new Audio();a.preload='none';a.src=t.file;a.loop=t.loop;
+ const row=el('article',$('#list'),'');row.dataset.group=group;row.dataset.key=key;
+ el('span',row,id(i),'id');
+ const btn=el('button',row,'▶','start');
+ const info=el('div',row,'','info');
+ el('b',info,t.name);
+ el('small',info,[key,t.note,t.loop?'반복':''].filter(Boolean).join(' · '));
+ const box=el('div',row,'','range');
+ const seek=el('input',box,'','track');
+ seek.type='range';seek.min=0;seek.max=t.d;seek.step=.01;seek.value=0;seek.ariaLabel=t.name+' 위치';
+ const out=el('output',box,'');
+ const volume=el('div',row,'','range volume');
+ const vol=el('input',volume,'','track');
+ vol.type='range';vol.value=group==='music'?72:group==='drive'?65:85;vol.ariaLabel=t.name+' 음량';
+ const level=el('output',volume,'');
+ const link=el('a',row,'OGG ↓');link.href=t.file;link.download=file;
+ if(changes[key]||secondChanges[key]||thirdChanges[key]||fourthChanges[key]||fifthChanges[key]||sixthChanges[key]||seventhChanges[key]||eighthChanges[key]||latest[key]){
+  const review=el('div',row,'','review');
+  function feedback(round,comment,change){
+   el('strong',review,comment?round+' 첨삭'+(key==='menu'?' · 34번':''):round+' 연동 수정');
+   if(comment)el('span',review,comment);
+   el('p',review,change);
+  }
+  if(changes[key])feedback('1차',firstNotes[key],changes[key]);
+  if(secondChanges[key])feedback('2차',secondNotes[key],secondChanges[key]);
+  if(thirdChanges[key])feedback('3차',thirdNotes[key],thirdChanges[key]);
+  if(fourthChanges[key])feedback('4차',fourthNotes[key],fourthChanges[key]);
+  if(fifthChanges[key])feedback(['go','grid'].includes(key)?'5차 (1)':'5차',fifthNotes[key],fifthChanges[key]);
+  if(sixthChanges[key])feedback('6차',sixthNotes[key],sixthChanges[key]);
+  if(seventhChanges[key])feedback('7차',seventhNotes[key],seventhChanges[key]);
+  if(eighthChanges[key])feedback('8차',eighthNotes[key],eighthChanges[key]);
+  if(latest[key])feedback('9차',ninthNotes[key],latest[key]);
+  function previous(version,label){
+   const old=el('button',review,'▶ '+label);
+   old.onclick=()=>{
+    stopAll();
+    compare.src=version+'/'+(key==='menu'?'confirm':key)+'.ogg';
+    comparing=a;compare.volume=a.volume;
+    compare.currentTime=key==='race'?5:0;
+    compare.play().then(()=>$('#status').textContent=label+' 재생 중　'+t.name)
+      .catch(e=>{if(e.name!=='AbortError')$('#status').textContent='비교 음원 재생 실패'});
+   };
+  }
+  if(changes[key])previous('v1',key==='menu'?'이전 결정음':'1차 원본');
+  if(secondChanges[key])previous('v2','2차 원본');
+  if(thirdChanges[key])previous('v3','3차 원본');
+  if(fourthChanges[key])previous('v4','4차 원본');
+  if(fifthChanges[key])previous('v5','5차 원본');
+  if(sixthChanges[key])previous('v6','6차 원본');
+  if(seventhChanges[key])previous('v7','7차 원본');
+  if(eighthChanges[key])previous('v8','8차 원본');
+  if(latest[key])previous('v9','9차 원본');
+  function preview(at){stopAll();a.currentTime=at;play(s,false)}
+  el('button',review,latest[key]?'▶ 10차 수정본':'▶ 수정본','accent').onclick=()=>preview(key==='race'?5:0);
+  if(key==='race')el('button',review,'▶ 17.8초').onclick=()=>preview(17.8);
+ }
+ const memo=el('div',row,'','memo');
+ const mark=el('button',memo,'시점 넣기');
+ const field=el('input',memo,'');field.placeholder='10차 수정 의견';field.value=notes[key]||'';field.ariaLabel=t.name+' 의견';
+ field.oninput=()=>{notes[key]=field.value;try{localStorage.setItem(saved,JSON.stringify(notes))}catch{}};
+ mark.onclick=()=>{field.value+='['+fmt(a.currentTime)+'] ';field.oninput();field.focus()};
+ const s=sounds[key]={a,vol,btn,row,name:t.name,key,i,field};
+ vol.oninput=()=>{level.textContent=vol.value+'%';gain(s);if(comparing===a)compare.volume=a.volume};vol.oninput();
+ a.ontimeupdate=()=>{seek.value=a.currentTime;out.textContent=fmt(a.currentTime)+' / '+fmt(t.d)};a.ontimeupdate();
+ seek.oninput=()=>{a.currentTime=+seek.value;out.textContent=fmt(+seek.value)+' / '+fmt(t.d)};
+ a.onplay=a.onpause=a.onended=update;
+ btn.onclick=()=>{
+  if(!a.paused){a.pause();return}
+  if(!$('#mix').checked){clearTimeout(jetTimer);for(const other of Object.values(sounds))if(other!==s)stop(other)}
+  play(s,false)
+ };
+}
+const revisedTab=el('button',$('nav'),'이번 수정　'+Object.keys(latest).length);
+revisedTab.onclick=()=>{
+ for(const tab of $('nav').children)tab.classList.toggle('on',tab===revisedTab);
+ for(const row of $('#list').children)row.style.display=latest[row.dataset.key]?'':'none';
+};
+for(const [key,label] of Object.entries(groups)){
+ const b=el('button',$('nav'),label+'　'+tracks.filter(t=>t.file.startsWith(key+'/')).length);
+ b.onclick=()=>{
+  for(const tab of $('nav').children)tab.classList.toggle('on',tab===b);
+  for(const row of $('#list').children)row.style.display=row.dataset.group===key?'':'none';
+ };
+}
+$('nav').firstChild.click();
+$('#stop').onclick=stopAll;
+$('#demo').onclick=()=>{
+ stopAll();$('#mix').checked=true;
+ for(const key of ['race','engine','wind'])play(sounds[key]);
+};
+$('#turbo').onclick=()=>{
+ clearTimeout(jetTimer);play(sounds.boost);play(sounds.jet);
+ jetTimer=setTimeout(()=>stop(sounds.jet),1450)
+};
+$('#save').onclick=()=>{
+ const text=Object.values(sounds).filter(s=>s.field.value.trim()).map(s=>id(s.i)+' '+s.name+' ('+s.key+')  '+s.field.value).join('\n');
+ if(!text){$('#status').textContent='먼저 트랙에 수정 의견을 적어 주세요.';return}
+ const a=document.createElement('a');a.download='Frost-10차-의견.txt';
+ a.href=URL.createObjectURL(new Blob(['\ufeff',text],{type:'text/plain;charset=utf-8'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')stopAll()});
+update();
+</script></html>

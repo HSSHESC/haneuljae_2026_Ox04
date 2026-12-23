@@ -1,12 +1,13 @@
 """
-손동작 스티어링 — 웹캠으로 손을 읽어 가상 Xbox 패드로 흘려보낸다.
+손동작 스티어링 — 웹캠으로 손을 읽어 게임에 조향·버튼을 보낸다 (드라이버 없음).
 
 카메라는 자동으로 찾는다 — 1대면 P1만, 2대를 꽂으면 P1/P2를 각각 전담시킨다.
 설정을 고칠 필요가 없다. 의자가 고정되어 있고 카메라가 한
 자리씩 맡으므로 얼굴 인식이나 앵커 추적이 필요 없다 — "이 카메라에 잡히는 손 = 이
 플레이어 손". 대신 가로 화각을 좁게 잘라 옆자리나 구경꾼이 프레임에 안 걸리게 한다.
 
-게임(index.html) 쪽은 아무것도 고칠 필요가 없다. 브라우저에는 그냥 실제 컨트롤러로 보인다.
+게임(src/input.js)은 http://localhost:8090/input 에서 P1/P2 입력을 실시간으로 받는다(Server-Sent Events).
+아래 표의 RT/좌스틱 같은 이름은 예전 가상 Xbox 패드 시절의 이름을 그대로 쓴 것이다.
 
 ── 조작 ────────────────────────────────────────────────────
   핸들 자세(양손 들기)        가속        RT ON
@@ -17,16 +18,15 @@
   손 폈다 쥐었다 2회          레이스 시작 / 재시작
 
 ── 준비물 ──────────────────────────────────────────────────
-  1) ViGEmBus 드라이버 — pip install vgamepad 이 설치 창을 띄운다
-  2) pip install opencv-python mediapipe vgamepad
-  3) hand_landmarker.task 를 이 스크립트와 같은 폴더에
+  1) pip install opencv-python mediapipe
+  2) hand_landmarker.task 를 이 스크립트와 같은 폴더에
        https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
 
 ── 실행 ────────────────────────────────────────────────────
   python hand_steering.py            평소 실행
   python hand_steering.py --list     연결된 카메라 인덱스 훑어보기
   python hand_steering.py --tune     패드로 아무것도 안 보내고 인식 결과만 표시
-  python hand_steering.py --selftest 카메라 없이 파이프라인만 점검(패드 생성·송출)
+  python hand_steering.py --selftest 카메라 없이 파이프라인만 점검(입력 송출)
   python hand_steering.py --no-window 미리보기 창 없이 (게임 화면 안 영상만 씀)
 """
 
@@ -37,13 +37,14 @@ import time
 
 os.environ["GLOG_minloglevel"] = "2"
 
+import ctypes
+import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
 import numpy as np
 import mediapipe as mp
-import vgamepad as vg
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision as mp_vision
 
@@ -53,7 +54,8 @@ from mediapipe.tasks.python import vision as mp_vision
 # 좌우가 바뀌었거나 특정 캠을 고정하고 싶을 때만 숫자를 직접 적는다.
 P1_CAM_INDEX = None
 P2_CAM_INDEX = None
-MAX_CAM_PROBE = 5           # 자동 탐지에서 훑어볼 인덱스 개수(0..4)
+RETRY_SEC = 5.0             # 카메라가 없거나 끊기면 이 간격으로 다시 연결해 본다
+LOST_SEC = 2.0              # 새 프레임이 이만큼 안 오면 끊긴 것으로 본다
 
 # 실측(이 노트북): read 중앙값이 640x480 32ms / 960x540 64ms / 1280x720 96ms 였다.
 # 반면 MediaPipe 추론은 입력을 내부에서 줄이므로 320~1280 전 구간에서 ~25ms 로 일정하다.
@@ -71,7 +73,7 @@ CROP_WIDTH_RATIO = 1.0
 CAMERA_IS_PHYSICALLY_ROTATED = False
 
 # ================= 인식 임계값 ================= #
-MAX_ANGLE_DEG = 45          # 이 각도에서 조향이 최대치(±1.0)가 된다
+MAX_DY = 0.5                # 양손 높이차 / 화면 높이 — 이만큼 벌어지면 조향이 최대치(±1.0)가 된다
 FIST_RATIO = 1.0            # 손끝 평균거리 / 손 크기 — 이보다 작으면 쥔 손
 OPEN_RATIO = 1.35           # 이보다 크면 편 손 (사이 구간은 직전 상태를 유지 — 떨림 방지)
 HANDLE_MAX_Y = 0.80         # 양손 평균 높이가 이보다 아래로 내려가면 핸들을 놓은 것
@@ -89,7 +91,7 @@ TUNABLES = (
     ("3", "4", "OPEN_RATIO",     0.05, 0.5,  3.0,  "open"),
     ("5", "6", "HANDLE_MIN_GAP", 0.1,  0.2,  8.0,  "gapMin"),
     ("7", "8", "HANDLE_MAX_Y",   0.02, 0.30, 1.00, "maxY"),
-    ("9", "0", "MAX_ANGLE_DEG",  2.5,  10.0, 90.0, "angle"),
+    ("9", "0", "MAX_DY",         0.05, 0.2,  1.0,  "dy"),
 )
 _TUNE_DEFAULTS = {}
 EDGE_COOLDOWN = 0.45        # 같은 제스처가 다시 발동하기까지 최소 간격(초)
@@ -132,20 +134,8 @@ GESTURE_MAP = {
 # =========================================================== #
 
 
-BUTTONS = {
-    "A": vg.XUSB_BUTTON.XUSB_GAMEPAD_A,
-    "B": vg.XUSB_BUTTON.XUSB_GAMEPAD_B,
-    "X": vg.XUSB_BUTTON.XUSB_GAMEPAD_X,
-    "Y": vg.XUSB_BUTTON.XUSB_GAMEPAD_Y,
-    "LB": vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_SHOULDER,
-    "RB": vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_SHOULDER,
-    "START": vg.XUSB_BUTTON.XUSB_GAMEPAD_START,
-    "BACK": vg.XUSB_BUTTON.XUSB_GAMEPAD_BACK,
-    "DPAD_UP": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_UP,
-    "DPAD_DOWN": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_DOWN,
-    "DPAD_LEFT": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_LEFT,
-    "DPAD_RIGHT": vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_RIGHT,
-}
+BUTTONS = {b: b for b in ("A", "B", "X", "Y", "LB", "RB", "START", "BACK",
+                          "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT")}
 
 GESTURE_NAMES = ("hands_open", "double_pump", "one_fist", "hands_apart", "no_handle")
 
@@ -157,9 +147,67 @@ _frames = {}                      # "p1" / "p2" → 최신 JPEG 바이트
 _frames_lock = threading.Lock()
 
 
+_pads = {}                        # "p1" / "p2" → 게임에 보낼 입력 상태
+_pads_cond = threading.Condition()
+_pads_ver = [0]                   # update() 마다 1씩 오른다 — 보내는 쪽이 새 값을 놓치지 않게
+
+
+class WebPad:
+    """예전 가상 Xbox 패드(vgamepad)와 같은 메서드를 가진 입력 상태. update() 때 게임으로 보낸다.
+
+    버튼은 눌린 횟수를 센다. 게임은 횟수가 바뀐 것을 보고 한 번 눌렸다고 판단하므로,
+    게임 프레임과 인식 프레임이 어긋나도 누름이 사라지거나 두 번 잡히지 않는다.
+    """
+
+    def __init__(self, key):
+        self.key = key
+        self.presses = {}
+        self.held = set()
+        self.reset()
+
+    def reset(self):
+        self.steer = self.throttle = self.brake = 0.0
+        self.stale = False
+        self.held.clear()
+
+    def left_joystick_float(self, x_value_float, y_value_float):
+        self.steer = x_value_float
+
+    def right_joystick_float(self, x_value_float, y_value_float):
+        self.stale = x_value_float > 0.5     # 손을 놓쳐 직전 조향을 유지하는 중
+
+    def right_trigger_float(self, value_float):
+        self.throttle = value_float
+
+    def left_trigger_float(self, value_float):
+        self.brake = value_float
+
+    def press_button(self, button):
+        if button not in self.held:
+            self.held.add(button)
+            self.presses[button] = self.presses.get(button, 0) + 1
+
+    def release_button(self, button):
+        self.held.discard(button)
+
+    def update(self):
+        state = {"steer": round(self.steer, 4), "throttle": self.throttle, "brake": self.brake,
+                 "stale": self.stale, "presses": dict(self.presses)}
+        with _pads_cond:
+            _pads[self.key] = state
+            _pads_ver[0] += 1
+            _pads_cond.notify_all()
+
+
 def publish_frame(key, jpeg_bytes):
     with _frames_lock:
         _frames[key] = jpeg_bytes
+
+
+def drop_frame(key):
+    """끊긴 카메라의 마지막 화면이 남지 않게 지운다. 게임에는 NoCamera 로 보인다."""
+    with _frames_lock:
+        _frames.pop(key, None)
 
 
 class _StreamHandler(BaseHTTPRequestHandler):
@@ -190,6 +238,26 @@ class _StreamHandler(BaseHTTPRequestHandler):
                 pass
             return
 
+        # 손 입력 — 바뀔 때마다 {"p1": {...}, "p2": {...}} 한 줄. 1초마다 같은 값을 다시 보내 살아 있음을 알린다.
+        if raw == "input":
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            try:
+                sent = -1
+                while True:
+                    with _pads_cond:
+                        _pads_cond.wait_for(lambda: _pads_ver[0] != sent, timeout=1.0)
+                        sent = _pads_ver[0]
+                        data = json.dumps(_pads)
+                    self.wfile.write(b"data: " + data.encode() + b"\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            return
+
         key = raw
         if key not in ("p1", "p2"):
             self.send_error(404)
@@ -216,7 +284,7 @@ class _StreamHandler(BaseHTTPRequestHandler):
 def already_running():
     """다른 인스턴스가 이미 떠 있는지. 스트림 포트를 잠금으로 쓴다.
 
-    두 개가 동시에 돌면 카메라와 가상 패드가 중복으로 잡히고, 창을 하나 닫아도
+    두 개가 동시에 돌면 카메라가 중복으로 잡히고, 창을 하나 닫아도
     다른 쪽이 계속 그려서 '꺼도 다시 켜지는' 것처럼 보인다.
     """
     import socket as _s
@@ -375,46 +443,128 @@ class CameraThread:
         self.cap.release()
 
 
-def probe_cameras(max_index=None):
-    """실제로 프레임이 나오는 카메라 인덱스를 순서대로 돌려준다."""
-    found = []
-    for i in range(max_index if max_index is not None else MAX_CAM_PROBE):
-        cap = cv2.VideoCapture(i, cv2.CAP_DSHOW)
-        try:
-            ok, frame = cap.read()
-            if ok and frame is not None:
-                found.append(i)
-        finally:
-            cap.release()
-    return found
+def _guid(text):
+    buf = (ctypes.c_byte * 16)()
+    ctypes.oledll.ole32.CLSIDFromString(ctypes.c_wchar_p(text), buf)
+    return buf
 
 
-def resolve_cameras():
-    """설정과 탐지 결과를 합쳐 [(이름, 인덱스), ...] 를 만든다.
+def _com(obj, index, *args):
+    """COM 객체의 vtable index번 메서드를 부른다. 인자는 전부 포인터/정수."""
+    vtbl = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+    proto = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *[ctypes.c_void_p] * len(args))
+    return proto(vtbl[index])(obj, *args)
 
-    숫자로 못 박은 값이 있으면 그걸 우선하고, None 인 자리만 탐지 결과로 채운다.
+
+def list_devices():
+    """지금 꽂혀 있는 카메라의 고유 경로를 OpenCV(CAP_DSHOW) 인덱스 순서대로 돌려준다.
+
+    이미 쓰는 카메라를 또 열면 원래 영상이 끊긴다. 인덱스는 카메라를 뽑으면 밀리므로
+    경로로 구분해야 쓰는 카메라를 건드리지 않고 나머지만 다시 열 수 있다.
     """
-    fixed = [P1_CAM_INDEX, P2_CAM_INDEX]
-    if all(v is not None for v in fixed):
-        return [("P1", fixed[0]), ("P2", fixed[1])]
+    ole32 = ctypes.windll.ole32
+    ole32.CoInitializeEx(None, 0)
+    paths = []
+    dev_enum, enum, moniker, name = (ctypes.c_void_p() for _ in range(4))
+    try:
+        if ole32.CoCreateInstance(_guid("{62BE5D10-60EB-11D0-BD3B-00A0C911CE86}"), None, 1,
+                                  _guid("{29840822-5B84-11D0-BD3B-00A0C911CE86}"),
+                                  ctypes.byref(dev_enum)) != 0:
+            return paths
+        # ICreateDevEnum::CreateClassEnumerator(비디오 입력 장치). 카메라가 없으면 S_FALSE.
+        if _com(dev_enum, 3, _guid("{860BB310-5D01-11D0-BD3B-00A0C911CE86}"),
+                ctypes.byref(enum), None) == 0:
+            while _com(enum, 3, 1, ctypes.byref(moniker), None) == 0:            # Next
+                if _com(moniker, 20, None, None, ctypes.byref(name)) == 0:       # GetDisplayName
+                    paths.append(ctypes.wstring_at(name))
+                    ole32.CoTaskMemFree(name)
+                else:
+                    paths.append("")
+                _com(moniker, 2)                                                 # Release
+    finally:
+        for obj in (enum, dev_enum):
+            if obj:
+                _com(obj, 2)
+        ole32.CoUninitialize()
+    return paths
 
-    available = probe_cameras()
-    taken = {v for v in fixed if v is not None}
-    pool = [i for i in available if i not in taken]
 
-    out = []
-    for name, want in zip(("P1", "P2"), fixed):
-        if want is not None:
-            out.append((name, want))
-        elif pool:
-            out.append((name, pool.pop(0)))
-    if not out:
-        print("[손] 쓸 수 있는 카메라를 찾지 못했다.")
-    else:
-        print(f"[손] 카메라 {len(out)}대 발견: "
-              + ", ".join(f"{n}=#{i}" for n, i in out)
-              + ("  (전체 탐지: " + str(available) + ")" if available else ""))
-    return out
+def open_camera(index):
+    """카메라를 열어 첫 프레임까지 확인한다. 안 나오면 None."""
+    cap = CameraThread(index)
+    end = time.perf_counter() + 3.0
+    while cap.isOpened() and time.perf_counter() < end:
+        if cap.latest()[0] is not None:
+            return cap
+        time.sleep(0.05)
+    cap.release()
+    return None
+
+
+class CameraConnector:
+    """P1, P2 중 카메라가 없는 자리를 RETRY_SEC 마다 채운다.
+
+    카메라 열기와 모델 로딩은 몇 초 걸릴 수 있어 별도 스레드에서 한다. 한쪽을 다시
+    연결하는 동안에도 다른 쪽 조작은 끊기지 않는다.
+    """
+
+    def __init__(self):
+        self.players = {}      # 이름 → PlayerCam. 끊긴 자리는 cap 이 None 이다
+        self.paths = {}        # 이름 → 마지막으로 쓴 카메라 경로
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=5.0)
+
+    def missing(self):
+        return [n for n in ("P1", "P2") if n not in self.players or self.players[n].cap is None]
+
+    def _loop(self):
+        told = None
+        while not self._stop.is_set():
+            try:
+                self.connect_missing()
+            except Exception as e:
+                print(f"[손] 카메라 연결 중 오류: {e}", flush=True)
+            left = self.missing()
+            if left and left != told:
+                print(f"[손] {', '.join(left)} 카메라 없음. {RETRY_SEC:.0f}초마다 다시 연결한다.", flush=True)
+            told = left
+            self._stop.wait(RETRY_SEC)
+
+    def connect_missing(self):
+        if not self.missing():
+            return
+        fixed = {"P1": P1_CAM_INDEX, "P2": P2_CAM_INDEX}
+        for index, path in enumerate(list_devices()):
+            free = self.missing()
+            if self._stop.is_set() or not free:
+                return
+            if path in [self.paths[n] for n in self.paths if n not in free]:
+                continue                      # 지금 쓰고 있는 카메라
+            # 번호를 못 박은 자리 → 전에 이 카메라를 쓰던 자리 → 앞자리 순으로 고른다.
+            if index in fixed.values():
+                want = [n for n in free if fixed[n] == index]
+            else:
+                want = [n for n in free if fixed[n] is None]
+                want = [n for n in want if self.paths.get(n) == path] or want
+            if not want:
+                continue
+            cap = open_camera(index)
+            if cap is None:
+                continue
+            name = want[0]
+            self.paths[name] = path
+            if name in self.players:
+                self.players[name].cap = cap
+            else:
+                self.players[name] = PlayerCam(name, cap, WebPad(name.lower()))
+            print(f"[손] {name} 카메라 연결됨 (#{index})", flush=True)
 
 
 def make_landmarker():
@@ -459,16 +609,14 @@ def openness(landmarks, aspect):
 
 
 class PlayerCam:
-    def __init__(self, name, cam_index, gamepad):
+    def __init__(self, name, cap, gamepad):
         self.name = name
-        self.cam_index = cam_index
-        self.cap = CameraThread(cam_index)
-        if not self.cap.isOpened():
-            raise RuntimeError(f"{name}: 카메라 {cam_index} 를 열 수 없다. --list 로 확인하라.")
+        self.cap = cap             # 끊기면 None. CameraConnector 가 다시 채운다
         self.landmarker = make_landmarker()
         self.gamepad = gamepad
         self.t0 = time.perf_counter()
         self.last_ts_ms = -1
+        self.last_steer = 0.0      # 핸들 자세였던 마지막 순간의 조향
         self.held = {g: False for g in GESTURE_NAMES}
         self.last_fire = {g: 0.0 for g in GESTURE_NAMES}
         # 폈다-쥐었다 카운터
@@ -505,18 +653,16 @@ class PlayerCam:
         result = self.landmarker.detect_for_video(mp_image, ts_ms)
 
         hands = result.hand_landmarks or []
-        info = {"hands": hands, "angle": 0.0, "steer": 0.0, "handle": False,
+        info = {"hands": hands, "dy": 0.0, "steer": 0.0, "handle": False,
                 "open_n": 0, "gap": 0.0, "mid_y": 1.0, "active": set()}
 
         if len(hands) == 2:
             pair = sorted(hands, key=lambda lm: lm[0].x)   # 화면 왼쪽 손 / 오른쪽 손
             lw, rw = pair[0][0], pair[1][0]
 
-            # 각도는 반드시 픽셀 공간에서 — 정규화 좌표로 계산하면 크롭 비율만큼 왜곡된다
-            # (가로 35% 크롭이면 실제 16.7도가 10.6도로 읽혀 조향이 0.63배로 둔해진다).
-            dx_px = (rw.x - lw.x) * w
-            dy_px = (rw.y - lw.y) * h
-            info["angle"] = math.degrees(math.atan2(dy_px, dx_px))
+            # 조향은 양손 높이차만 본다. 각도(atan2)로 하면 좌우 간격이 끼어들어, 손을 빙글 돌릴 때가
+            # 위아래로 움직일 때보다 예민해진다(처음 하는 사람은 위아래로 움직인다).
+            info["dy"] = rw.y - lw.y
 
             span = max(hand_span(pair[0], aspect), hand_span(pair[1], aspect), 1e-6)
             info["gap"] = math.hypot((rw.x - lw.x) * aspect, rw.y - lw.y) / span
@@ -526,7 +672,8 @@ class PlayerCam:
             info["handle"] = (HANDLE_MIN_GAP < info["gap"] < HANDLE_MAX_GAP
                               and info["mid_y"] < HANDLE_MAX_Y)
             if info["handle"]:
-                info["steer"] = clamp(info["angle"] / MAX_ANGLE_DEG, -1.0, 1.0)
+                info["steer"] = clamp(info["dy"] / MAX_DY, -1.0, 1.0)
+                self.last_steer = info["steer"]
             if info["gap"] >= HANDLE_MAX_GAP:
                 info["active"].add("hands_apart")
 
@@ -538,6 +685,7 @@ class PlayerCam:
 
         if not info["handle"]:
             info["active"].add("no_handle")
+            info["steer"] = self.last_steer   # 손을 놓쳐도 직전 조향을 유지한다
             return info
 
         # ── 핸들 자세일 때만 손 펴기/펌프를 본다 ──
@@ -588,6 +736,8 @@ class PlayerCam:
 
         # 핸들 자세 = 가속. 자세를 풀면 스로틀을 뗀다(= 감속).
         gp.left_joystick_float(x_value_float=info["steer"], y_value_float=0.0)
+        # 우스틱 X = 1: "이 조향은 유지 중인 옛 값"이라는 표시. 게임이 타이틀에서 무시하는 데 쓴다.
+        gp.right_joystick_float(x_value_float=0.0 if info["handle"] else 1.0, y_value_float=0.0)
         gp.right_trigger_float(value_float=1.0 if info["handle"] else 0.0)
         gp.left_trigger_float(value_float=0.0)
 
@@ -669,7 +819,7 @@ class PlayerCam:
         cv2.line(p, (mid, y - 3), (mid, y + 21), (200, 200, 200), 1)
         text(f"{sv:+.2f}", y + 14, (255, 255, 255), 0.45, 1, x1 - 46)
         y += 32
-        text(f"angle {info['angle']:+6.1f} deg", y, (170, 170, 180), 0.45); y += 22
+        text(f"dy {info['dy']:+.2f}", y, (170, 170, 180), 0.45); y += 22
 
         # 손 상태 수치
         text(f"open {info['open_n']}/2   gap {info['gap']:.2f}   y {info['mid_y']:.2f}", y,
@@ -749,9 +899,24 @@ class PlayerCam:
         panel = self._thumb(panel)
         return np.hstack([view, panel])
 
+    def disconnect(self):
+        """카메라가 끊겼다. 누르고 있던 입력을 놓고 자리를 비운다."""
+        print(f"[손] {self.name} 카메라 끊김. 다시 연결한다.", flush=True)
+        cap, self.cap = self.cap, None
+        self.last_seq = -1
+        self.last_steer = 0.0
+        drop_frame(self.name.lower())
+        threading.Thread(target=cap.release, daemon=True).start()   # 끊긴 장치는 닫는 데 오래 걸릴 수 있다
+        self.gamepad.reset()
+        self.gamepad.update()
+
     def step(self, tune):
+        if self.cap is None:
+            return None
         frame, seq = self.cap.latest(self.last_seq)
         if frame is None:
+            if self.last_seq >= 0 and time.perf_counter() - self._last_frame_t > LOST_SEC:
+                self.disconnect()
             return None          # 아직 새 프레임이 없다 — 메인 루프가 곧 다시 부른다
         self.last_seq = seq
         now = time.perf_counter()
@@ -809,7 +974,8 @@ class PlayerCam:
     def release(self):
         self.gamepad.reset()
         self.gamepad.update()
-        self.cap.release()
+        if self.cap is not None:
+            self.cap.release()
 
 
 def selftest():
@@ -818,8 +984,8 @@ def selftest():
     print("[1/3] 모델 파일 확인")
     make_landmarker()
     print("      OK")
-    print("[2/3] 가상 패드 생성 및 송출")
-    gp = vg.VX360Gamepad()
+    print("[2/3] 입력 송출")
+    gp = WebPad("p1")
     for i in range(30):
         gp.left_joystick_float(x_value_float=math.sin(i / 5) * 0.8, y_value_float=0.0)
         gp.right_trigger_float(value_float=1.0)
@@ -831,7 +997,8 @@ def selftest():
         time.sleep(0.05)
     gp.reset()
     gp.update()
-    print("      OK — 브라우저가 이 패드를 컨트롤러로 인식한다")
+    assert _pads["p1"]["presses"].get("A") == 2, _pads
+    print("      OK: 게임이 http://localhost:8090/input 에서 받아 간다")
     print("[3/3] 매핑")
     for g in GESTURE_NAMES:
         b = buttons_for(g)
@@ -854,30 +1021,26 @@ def main(tune=False, show_window=True):
     validate_map()
     if already_running():
         print(f"이미 실행 중이다(포트 {STREAM_PORT} 사용 중). 창을 두 개 띄우면")
-        print("카메라와 가상 패드가 중복으로 잡혀 하나를 닫아도 다른 쪽이 계속 그린다.")
+        print("카메라가 중복으로 잡혀 하나를 닫아도 다른 쪽이 계속 그린다.")
         print("기존 창에서 q 를 누르거나 그 콘솔에서 Ctrl+C 로 먼저 종료하라.")
-        return
-    cams = resolve_cameras()
-    if not cams:
-        print("카메라가 없어 손동작 조작을 시작할 수 없다. 키보드로 플레이하라.")
         return
     snapshot_defaults()
     if show_window:
-        print("미리보기 창에서 조절: 1/2 fist  3/4 open  5/6 gapMin  7/8 maxY  9/0 angle"
+        print("미리보기 창에서 조절: 1/2 fist  3/4 open  5/6 gapMin  7/8 maxY  9/0 dy"
               "   |   r 초기화   s 현재값 출력")
         print("종료: 창에서 q 또는 Esc, 창을 X 로 닫아도 된다.")
     start_stream_server()
 
-    players = []
+    connector = CameraConnector()
+    connector.start()
     try:
-        for name, idx in cams:
-            players.append(PlayerCam(name, idx, vg.VX360Gamepad()))
         print("준비 완료. 게임 창을 클릭해 포커스를 준 뒤 핸들 자세를 잡아라. 종료는 q.")
         if not show_window:
             print("미리보기 창 없이 실행 중 — 게임 화면 모서리의 영상으로 확인하라. 종료는 Ctrl+C.")
         shown = set()   # 한 번이라도 imshow 한 창 — 아직 안 띄운 창을 '닫혔다'로 오판하지 않게
         while True:
             idle = True
+            players = list(connector.players.values())
             for p in players:
                 f = p.step(tune)
                 if f is not None:
@@ -901,7 +1064,8 @@ def main(tune=False, show_window=True):
             else:
                 time.sleep(0.001)
     finally:
-        for p in players:
+        connector.stop()
+        for p in connector.players.values():
             p.release()
         cv2.destroyAllWindows()
 

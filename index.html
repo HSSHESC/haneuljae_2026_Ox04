@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>한어울제 카트</title>
+<title>한어울 그랑프리</title>
 <style>
   html, body {
     margin: 0;
@@ -12,7 +12,7 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #8fc4ee;
+    background: #052930;
   }
   #game {
     display: block;
@@ -33,7 +33,7 @@
     align-items: center;
     justify-content: center;
     gap: 18px;
-    background: radial-gradient(ellipse at center, #1a2036 0%, #080a12 100%);
+    background: radial-gradient(ellipse at center, #105848 0%, #041c26 100%);
     color: #f0f2f8;
     font-family: 'Kenney Future', 'Segoe UI', Arial, sans-serif;
     transition: opacity 0.4s ease;
@@ -42,7 +42,7 @@
     font-size: 40px;
     font-weight: 900;
     letter-spacing: 2px;
-    background: linear-gradient(90deg, #ff5e5e, #ffce54, #4dd0ff, #7c5cff);
+    background: linear-gradient(90deg, #ffce76, #fff9e5, #ffce76);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -59,7 +59,7 @@
     width: 0%;
     height: 100%;
     border-radius: 6px;
-    background: linear-gradient(90deg, #ffe066, #ff8c00, #ff2d55);
+    background: repeating-linear-gradient(120deg, #e32c45 0 12px, ivory 12px 24px);
     transition: width 0.15s linear;
   }
   #boot-status {
@@ -67,6 +67,21 @@
     opacity: 0.8;
     font-variant-numeric: tabular-nums;
   }
+  /* 한 타일만큼 이동해 끊김 없이 반복한다. */
+  body::after {
+    content: ''; position: fixed; inset: -224px -224px 0 0; pointer-events: none;
+    z-index: 1;
+    background:
+      radial-gradient(circle at 12% 17%, white 1px, transparent 2px),
+      radial-gradient(circle at 70% 39%, #fff9 2px, transparent 3px),
+      radial-gradient(circle at 40% 84%, #fffc 1.5px, transparent 2px),
+      radial-gradient(circle at 92% 71%, #fffa 1px, transparent 2px),
+      radial-gradient(circle at 36% 50%, #fff9 1px, transparent 2px);
+    background-size: 224px 224px;
+    animation: snowfall 4s linear infinite;
+  }
+  @keyframes snowfall { to { transform: translate(224px, 224px); } }
+  @media (prefers-reduced-motion: reduce) { body::after { animation: none; } }
 </style>
 <script type="importmap">
 {
@@ -80,7 +95,7 @@
 <body>
 <canvas id="game"></canvas>
 <div id="boot-loader">
-  <div class="boot-title">한어울제 카트</div>
+  <div class="boot-title">한어울 그랑프리</div>
   <div class="boot-bar"><div id="boot-bar-fill"></div></div>
   <div id="boot-status">에셋 로딩 중…</div>
 </div>

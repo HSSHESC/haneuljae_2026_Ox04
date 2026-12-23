@@ -1,6 +1,6 @@
 // src/camview.js — 손 인식 카메라 영상을 게임 화면 모서리에 띄운다.
 //
-// P1은 왼쪽 위, P2는 오른쪽 위. handsteer/hand_steering.py 가 켜져 있으면 MJPEG 스트림을
+// P1은 왼쪽 위, P2는 오른쪽 위. handsteer/hand_steering.py 가 켜져 있으면 최신 JPEG를
 // 받아 보여주고, 없으면 "NoCamera" 를 띄운다. 스크립트를 나중에 켜도 알아서 붙는다.
 //
 // 카메라는 파이썬이 점유하므로 브라우저가 getUserMedia 로 직접 열 수 없다 — 그래서
@@ -11,7 +11,8 @@
 let STREAM_ORIGIN = 'http://localhost:8090';   // runtime.json 의 streamPort 로 덮인다
 const RETRY_MS = 5000;      // 스트림이 없을 때 다시 붙어 보는 간격
 const FRAME_MS = 80;        // 영상 갱신 주기(ms). 12.5fps — 확인용이라 이 정도면 충분하다
-const MISS_LIMIT = 25;      // 연속 실패가 이만큼 쌓이면 NoCamera 로 내린다(약 2초)
+const FRAME_TIMEOUT_MS = 400; // 요청 시작 후 이보다 늦은 영상은 버린다
+const OFFLINE_MS = 2000;      // 정상 수신 없이 2초가 지나면 NoCamera 표시
 
 const STYLE = `
 .camview {
@@ -92,15 +93,13 @@ class CamFeed {
     this.img = null;
     this.timer = null;
     this.poll = null;
-    this.connected = false;
-    this.misses = 0;
+    this.pending = null;
     document.body.appendChild(this.root);
     this.connect();
   }
 
   showPlaceholder() {
     clearInterval(this.poll);
-    this.connected = false;
     if (this.img) {
       this.img.remove();
       this.img = null;
@@ -111,35 +110,40 @@ class CamFeed {
   connect() {
     clearTimeout(this.timer);
     clearInterval(this.poll);
-    if (this.img) this.img.remove();
-
-    // 단일 JPEG 를 짧은 주기로 갈아 끼운다.
-    // MJPEG(multipart/x-mixed-replace)를 <img> 로 받는 방식은 브라우저·버전에 따라
-    // 아예 그려지지 않는 경우가 있어 신뢰할 수 없었다.
-    const img = document.createElement('img');
-    this.img = img;
-    this.connected = false;
-    this.misses = 0;
-    this.root.appendChild(img);
+    let lastGood = performance.now();
 
     const tick = () => {
-      const next = new Image();
-      next.onload = () => {
-        this.misses = 0;
-        if (!this.connected) {
-          this.connected = true;
-          this.placeholder.style.display = 'none';
+      // 카메라별로 한 장만 요청한다. 밀린 틱은 재생하지 않는다.
+      if (this.pending) return;
+      const start = performance.now();
+      const next = this.pending = new Image();
+      const finish = ok => {
+        if (this.pending !== next) return;
+        clearTimeout(timeout);
+        next.onload = next.onerror = null;
+        this.pending = null;
+        const now = performance.now();
+        if (ok && now - start < FRAME_TIMEOUT_MS) {
+          lastGood = now;
+          // no-store URL을 다른 img에 다시 대입하지 않고 받은 이미지를 그대로 표시한다.
+          if (this.img) this.img.replaceWith(next);
+          else {
+            this.placeholder.style.display = 'none';
+            this.root.appendChild(next);
+          }
+          this.img = next;
+          return;
         }
-        img.src = next.src;          // 다 받은 뒤에 바꿔야 깜빡이지 않는다
-      };
-      next.onerror = () => {
-        this.misses += 1;
-        if (this.misses >= MISS_LIMIT) {
+        next.removeAttribute('src'); // 시간 초과 시 진행 중인 이미지 로드 취소
+        if (now - lastGood >= OFFLINE_MS) {
           this.showPlaceholder();
           this.timer = setTimeout(() => this.connect(), RETRY_MS);
         }
       };
-      next.src = `${STREAM_ORIGIN}/${this.key}.jpg?t=${performance.now().toFixed(0)}`;
+      const timeout = setTimeout(() => finish(false), FRAME_TIMEOUT_MS);
+      next.onload = () => finish(true);
+      next.onerror = () => finish(false);
+      next.src = `${STREAM_ORIGIN}/${this.key}.jpg?t=${start.toFixed(0)}`;
     };
 
     tick();

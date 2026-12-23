@@ -131,14 +131,14 @@ export const TRACKS = [
     ],
     theme: {
       road: 'roadLight',
-      roadTint: 0x8f959e,      // 아스팔트 그레이 (밝은 체커 x 틴트 → 체커 유지)
-      wall: 'wallRed',
-      sky: 0x87c5f0,
-      fog: { color: 0x9fd0f2, near: 150, far: 620 }, // near<능선 링 반경 → 능선이 안개에 잠김
-      groundColor: 0x46b24a,   // 채도 있는 잔디색 (텍스처 없음)
-      mountainColor: 0x5c7d62,
-      curbA: 0xd23c2f,
-      curbB: 0xf2f2ee,
+      roadTint: 0x7791a5,
+      wall: 'wallWinter',
+      sky: 0x84cbed,
+      fog: { color: 0xcdeaff, near: 150, far: 620 }, // near<능선 링 반경 → 능선이 안개에 잠김
+      groundColor: 0xe1f5ff,
+      mountainColor: 0x719bbc,
+      curbA: 0xdd1838,
+      curbB: 0xfffaf1,
       boostColor: 0xff8c1a,    // 주황 셰브론
       decor: 'trees',
       props: [
@@ -201,14 +201,14 @@ export const TRACKS = [
     ],
     theme: {
       road: 'roadLight',
-      roadTint: 0xc9a06a,      // 사암색
-      wall: 'wallOrange',
-      sky: 0xf2884b,
-      fog: { color: 0xef9a5a, near: 150, far: 560 },
-      groundColor: 0xd97e38,   // 채도 있는 사막 주황 (텍스처 없음)
-      mountainColor: 0x8a4f36,
-      curbA: 0xf0a13a,
-      curbB: 0x2c2a33,
+      roadTint: 0x927785,
+      wall: 'wallWinter',
+      sky: 0xffa88d,
+      fog: { color: 0xffddd0, near: 150, far: 560 },
+      groundColor: 0xffe9e1,
+      mountainColor: 0xb97981,
+      curbA: 0xdd1838,
+      curbB: 0xfffaf1,
       boostColor: 0x19d8c4,    // 청록 셰브론
       decor: 'rocks',
       props: [
@@ -278,14 +278,14 @@ export const TRACKS = [
     ],
     theme: {
       road: 'roadLight',
-      roadTint: 0x7a5ae0,      // 네온 보라
-      wall: 'wallRed',
-      sky: 0x0c0f22,
-      fog: { color: 0x12142e, near: 60, far: 310 },
-      groundColor: 0x2e2a5e,   // 채도 있는 야간 남보라 (텍스처 없음)
-      mountainColor: 0x1c1b33,
-      curbA: 0xd23c2f,
-      curbB: 0xe8e8f0,
+      roadTint: 0x545686,
+      wall: 'wallWinter',
+      sky: 0x102344,
+      fog: { color: 0x506297, near: 60, far: 310 },
+      groundColor: 0xa0b9de,
+      mountainColor: 0x384778,
+      curbA: 0xdd1838,
+      curbB: 0xfffaf1,
       boostColor: 0x33e6ff,    // 시안 셰브론
       decor: 'rocks',          // 'none'이면 배경이 비어 보이는 실측 문제 → 바위로 채움
       props: [
@@ -488,14 +488,14 @@ export const TRACKS = [
     ],
     theme: {
       road: 'roadLight',
-      roadTint: 0xb0b8bd,
-      wall: 'wallRed',
-      sky: 0x9fd8d0,
-      fog: { color: 0xcfeae6, near: 120, far: 640 },
-      groundColor: 0x2f8f86,
-      mountainColor: 0x6f9ea3,
-      curbA: 0xf2a63b,
-      curbB: 0xf7f3e8,
+      roadTint: 0x60869c,
+      wall: 'wallWinter',
+      sky: 0x64bfc9,
+      fog: { color: 0xb7ebee, near: 120, far: 640 },
+      groundColor: 0xd6f7fa,
+      mountainColor: 0x518a99,
+      curbA: 0xdd1838,
+      curbB: 0xfffaf1,
       boostColor: 0xff4d6d,
       bridgeColor: 0xa8b0b4,
       shortcutColor: 0x9a8b62,
@@ -734,14 +734,14 @@ export const TRACKS = [
     ],
     theme: {
       road: 'roadLight',
-      roadTint: 0x5f5a63,
-      wall: 'wallOrange',
-      sky: 0xe2a2b8,
-      fog: { color: 0xf0c9cf, near: 130, far: 700 },
-      groundColor: 0x6b4a63,
-      mountainColor: 0x8f6f8c,
-      curbA: 0xffd24d,
-      curbB: 0x2b2733,
+      roadTint: 0x805f80,
+      wall: 'wallWinter',
+      sky: 0xe897b5,
+      fog: { color: 0xf9cddd, near: 130, far: 700 },
+      groundColor: 0xf9e1f2,
+      mountainColor: 0x976594,
+      curbA: 0xdd1838,
+      curbB: 0xfffaf1,
       boostColor: 0x3ce8b0,
       bridgeColor: 0xa39fa8,
       shortcutColor: 0xa88f6a,

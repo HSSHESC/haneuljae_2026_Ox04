@@ -69,7 +69,7 @@ const PITCH_LERP = 8;          // 초당 피치 수렴 속도(노면 y 미세 �
 const SPEED_ABS_MAX = BOOST_SPEED * 1.2;  // 긴 내리막에서 속도 발산 방지 상한
 
 const PROC_WHEEL_RADIUS = 0.32;   // 절차 생성 바퀴 반지름
-const MODEL_WHEEL_RADIUS = 0.44;  // GLB 바퀴 0.21m × 스케일 2.1
+const MODEL_WHEEL_RADIUS = 0.44;  // Frost 바퀴 반지름(m)
 
 const _v1 = new THREE.Vector3();
 const _spinQ = new THREE.Quaternion();
@@ -193,7 +193,7 @@ export class Kart {
     this._wheelSpin = 0;
 
     // 틸트(조향 기울임)용 내부 그룹으로 재구성.
-    // 모델 경로에서는 clone 루트(스케일·전방 보정 포함)를 통째로 틸트 그룹에 넣는다.
+    // 모델 경로에서는 clone 루트를 통째로 틸트 그룹에 넣는다.
     this._tiltGroup = new THREE.Group();
     if (model) {
       this.object3d = new THREE.Group();
@@ -240,6 +240,8 @@ export class Kart {
 
     this.lap = 1;
     this.progress = 1;
+    // 출발선 = 0 기준, 중심선을 따라 몇 바퀴 왔는가(소수). 역주행하면 줄어든다. × track.length = m
+    this.coursePos = 0;
     this.finished = false;
     this.finishTime = null;
 
@@ -526,6 +528,8 @@ export class Kart {
     }
     this._prevT = t;
     this.progress = this.lap + t;
+    // 출발선을 아직 안 넘었으면 lap=1 인 채로 t≈0.99 라 한 바퀴를 빼야 출발선 직전이 음수(-0.01)가 된다.
+    this.coursePos = (this._crossedStartOnce ? this.lap - 1 : this.lap - 2) + s2.tFine;
 
     // ---- 시각화 ----
     // 노면 피치를 감쇠 추종(노면 y의 미세 변동이 차체를 떨게 하지 않도록).
@@ -595,4 +599,5 @@ export function collideKarts(a, b) {
   // 스타 카트가 상대를 스핀시킴
   if (a.starTimer > 0 && b.starTimer <= 0) b.spin();
   if (b.starTimer > 0 && a.starTimer <= 0) a.spin();
+  return true; // 충돌음 트리거
 }

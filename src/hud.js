@@ -8,7 +8,6 @@
 //  - 메뉴 포커스 박스: setTitleFocus / setResultsFocus (WASD 4키 조작에 대응하는 시각 표시).
 //
 // v6 변경점
-//  - 아이템전 전용화: 게임 모드 UI(setGameMode / 모드 행 / 모드 CSS) 제거. 타이틀 포커스 항목은 맵 하나뿐이다.
 //  - 결과 화면 자동 복귀 잔여시간 표시: setResultsTimeout(sec) 추가(RESULTS 제목과 기록 목록 사이).
 
 // 아이템 아이콘 — 24×24 viewBox 인라인 SVG. fill="currentColor"라 부모의 color가 그대로 주 색이 된다.
@@ -47,7 +46,7 @@ function itemIconSVG(key, size = 24) {
   return open + body + '</svg>';
 }
 
-// 아이템 설명 — 타이틀 가이드와 사용 토스트가 같은 출처를 쓴다.
+// 아이템 설명 — 사용 토스트에 표시한다.
 // desc는 확정 문구(그대로 유지). short는 수치 요약 pill.
 // 주의: 스타의 "부딪힌 쪽이 튕겨 나간다"는 코드상 상대 kart.spin()(1초 스핀)이다. 문구는 확정본이라 그대로 둔다.
 const ITEM_INFO = {
@@ -57,7 +56,6 @@ const ITEM_INFO = {
   star:     { name: '스타',   color: '#f2d14b', short: '5초',       desc: '잠시 무적. 부딪힌 쪽이 튕겨 나간다' },
   balloon:  { name: '물풍선', color: '#3fb6e8', short: '8초 웅덩이', desc: '바닥을 적신다. 밟으면 접지를 잃는다' },
 };
-const ITEM_ORDER = ['mushroom', 'shell', 'banana', 'star', 'balloon'];
 
 // 코너 차지 티어별 게이지 색(1/2/3).
 const CHARGE_COLORS = ['#ffe066', '#ff8c00', '#ff2d55'];
@@ -81,7 +79,7 @@ const STYLE = `
   position: fixed;
   inset: 0;
   pointer-events: none;
-  font-family: 'Segoe UI', Arial, sans-serif;
+  font-family: 'Malgun Gothic', 'Segoe UI', sans-serif;
   color: #fff;
   z-index: 100;
   user-select: none;
@@ -92,11 +90,11 @@ const STYLE = `
   flex-direction: column;
   gap: 6px;
   padding: 12px 16px;
-  background: rgba(10, 12, 20, 0.45);
-  backdrop-filter: blur(4px);
+  background: #032e30da;
   border-radius: 12px;
   border: 1px solid rgba(255,255,255,0.12);
   box-shadow: 0 4px 18px rgba(0,0,0,0.35);
+  border-top: 3px solid #ffd786;
   min-width: 150px;
   transition: left 0.3s ease, right 0.3s ease, top 0.3s ease;
 }
@@ -170,7 +168,6 @@ const STYLE = `
   transform: translateX(-50%);
   padding: 8px 22px;
   background: rgba(10,12,20,0.45);
-  backdrop-filter: blur(4px);
   border-radius: 10px;
   border: 1px solid rgba(255,255,255,0.12);
   font-size: 20px;
@@ -179,6 +176,22 @@ const STYLE = `
   letter-spacing: 1px;
   font-family: 'Kenney Future', 'Segoe UI', Arial, sans-serif;
 }
+/* 1분 30초 주행에서 달린 거리. 켜지면 맵 이름 배지가 그 아래로 내려간다. */
+.hud-dist {
+  display: none;
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 34px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #ffda87;
+  text-shadow: 0 2px 6px rgba(0,0,0,0.8);
+}
+.hud-dist.on { display: block; }
+.hud-dist.on ~ .hud-map-badge { top: 108px; }
 .hud-map-badge {
   position: absolute;
   top: 58px;
@@ -233,14 +246,14 @@ const STYLE = `
    border가 아니라 outline을 쓴다: 박스 크기에 영향이 없어 포커스가 옮겨 다녀도 형제가 밀리지 않는다. */
 .hud-focus {
   position: relative;
-  outline: 2px solid var(--focus-color, #4dd0ff);
+  outline: 2px solid var(--focus-color, #ffda87);
   outline-offset: 6px;
   border-radius: 10px;
   animation: hud-focus-breathe 1.6s ease-in-out infinite;
 }
 @keyframes hud-focus-breathe {
-  0%,100% { box-shadow: 0 0 0 6px rgba(77,208,255,0.12), 0 0 18px rgba(77,208,255,0.35); }
-  50%     { box-shadow: 0 0 0 6px rgba(77,208,255,0.20), 0 0 26px rgba(77,208,255,0.55); }
+  0%,100% { box-shadow: 0 0 0 6px rgba(255,203,94,0.12), 0 0 18px rgba(255,203,94,0.35); }
+  50%     { box-shadow: 0 0 0 6px rgba(255,203,94,0.20), 0 0 26px rgba(255,203,94,0.55); }
 }
 /* 이동 순간 팝 1회 + 숨쉬기 유지(두 애니메이션을 같이 건다 — 하나만 쓰면 상시 애니메이션이 죽는다) */
 .hud-focus.hud-focus-pop {
@@ -258,74 +271,65 @@ const STYLE = `
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 22px;
-  background: radial-gradient(ellipse at center, rgba(20,24,40,0.55) 0%, rgba(5,6,12,0.75) 100%);
+  gap: clamp(14px, 3vh, 28px);
+  background: radial-gradient(ellipse, #00352999, #021b28df);
   text-align: center;
-  pointer-events: none;
+}
+.hud-title::before {
+  content: '❄   CHRISTMAS CUP   ❄';
+  color: #ffda87;
+  font: 800 clamp(12px, 2vh, 20px) 'Segoe UI', sans-serif;
+  letter-spacing: .27em;
 }
 .hud-title h1 {
-  font-size: 64px;
-  margin: 0;
+  margin: 0 0 2vh;
+  font-size: min(9vw, 10vh, 90px);
   font-weight: 900;
-  letter-spacing: 2px;
-  background: linear-gradient(90deg,#ff5e5e,#ffce54,#4dd0ff,#7c5cff);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  text-shadow: 0 6px 30px rgba(0,0,0,0.5);
-  font-family: 'Kenney Future', 'Segoe UI', Arial, sans-serif;
+  letter-spacing: -.06em;
+  color: ivory;
+  text-shadow: 0 .07em #b71636, 0 .12em #650f24, 0 .2em .4em #042621;
 }
 .hud-title .map-select {
-  display: flex;
+  display: grid;
+  grid-template-columns: 16% 8% 1fr 8%;
   align-items: center;
-  gap: 14px;
-  font-size: 20px;
+  box-sizing: border-box;
+  width: min(90vw, 520px);
+  padding-block: 1.7vh;
+  padding-inline: min(3vw, 22px);
+  font-size: min(4vw, 3vh, 24px);
   font-weight: 800;
-  font-family: 'Kenney Future', 'Segoe UI', Arial, sans-serif;
+  background: #042b2df0;
+  border: 1px solid #ffffff60;
+  border-radius: 12px;
 }
-.hud-title .map-select .arrow {
-  opacity: 0.7;
-  font-size: 22px;
+.hud-title .map-select.hud-focus { background: #aa1632; }
+.hud-title .map-select::before {
+  content: attr(data-label);
+  font-size: .78em;
+  border-right: 1px solid #ffffff52;
+  color: #ffe29e;
 }
-.hud-title .map-select .map-name {
-  min-width: 220px;
-  text-align: center;
-}
-.hud-title .map-hint {
-  margin-top: -14px;
-  font-size: 13px;
-  opacity: 0.7;
-}
-.hud-title .map-difficulty {
-  margin-top: -10px;
-  font-size: 18px;
-  letter-spacing: 3px;
-  color: #ffce54;
-  text-shadow: 0 2px 6px rgba(0,0,0,0.5);
-}
+.hud-title .arrow { color: #ffdb84; font-size: .75em; }
+.hud-title .map-lock { display: none; width: 1em; height: 1em; margin-left: .4em; vertical-align: -.12em; }
+.hud-title .map-select.locked .map-lock { display: inline-block; }
+.hud-title .map-select.locked .arrow { visibility: hidden; }
+.hud-title .map-difficulty { color: #ffe39f; letter-spacing: .2em; }
+.hud-title .map-hint { font-size: clamp(13px, 2vh, 18px); font-weight: 600; }
 .hud-title .prompt {
-  font-size: 22px;
-  font-weight: 700;
-  animation: hud-blink 1.4s ease-in-out infinite;
+  padding: 1.1vh 2em;
+  color: #07352c;
+  background: #ffe19b;
+  border-radius: 2em;
+  font-size: min(5vw, 3vh, 24px);
+  font-weight: 900;
+  box-shadow: 0 4px #b17a3c;
 }
-@keyframes hud-blink {
-  0%,100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-.hud-title .controls {
-  font-size: 14px;
-  opacity: 0.85;
-  line-height: 1.6;
-  background: rgba(10,12,20,0.4);
-  padding: 14px 22px;
-  border-radius: 10px;
-  border: 1px solid rgba(255,255,255,0.12);
-  max-width: 640px;
-}
-.hud-title .pad-count {
-  font-size: 13px;
-  opacity: 0.75;
-}
+.hud-title .steer-tip { display: flex; gap: min(3vw, 28px); font-size: clamp(12px, 1.9vh, 17px); font-weight: 700; }
+.hud-title .steer-tip svg { display: block; height: 15vh; margin: 0 auto .4em; border: 2px solid currentColor; border-radius: 8px; }
+.hud-title .steer-tip .good { color: #8dffb0; }
+.hud-title .steer-tip .bad { color: #ff9a9a; }
+.hud-title .pad-count { display: none; }
 .hud-results {
   position: absolute;
   inset: 0;
@@ -336,7 +340,7 @@ const STYLE = `
   pointer-events: none;
 }
 .hud-results .panel {
-  background: rgba(15,18,30,0.85);
+  background: #053832f5;
   border: 1px solid rgba(255,255,255,0.15);
   border-radius: 16px;
   padding: 30px 40px;
@@ -344,7 +348,9 @@ const STYLE = `
   box-shadow: 0 12px 40px rgba(0,0,0,0.5);
   text-align: center;
 }
+.hud-results .panel { border-top: 6px solid #e63850; }
 .hud-results h2 {
+  color: #ffda87;
   margin: 0 0 18px 0;
   font-size: 30px;
   font-weight: 900;
@@ -416,62 +422,12 @@ const STYLE = `
 }
 .hud-results .result-action.hud-focus {
   opacity: 1;
-  background: rgba(255,255,255,0.14);
+  background: #a71935;
 }
 .hud-results .result-hint {
   margin-top: 14px;
   font-size: 12px;
   opacity: 0.6;
-}
-
-/* ── 타이틀: 아이템 효과 안내 ── */
-.hud-title .item-guide {
-  display: flex;
-  gap: 10px;
-  margin-top: 18px;
-  flex-wrap: wrap;
-  justify-content: center;
-  max-width: 760px;
-}
-.hud-title .item-guide .card {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  width: 350px;
-  box-sizing: border-box;
-  padding: 9px 12px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-left-width: 4px;
-  text-align: left;
-}
-.hud-title .item-guide .icon {
-  width: 26px;
-  height: 26px;
-  display: block;
-  flex-shrink: 0;
-}
-.hud-title .item-guide .body { display: flex; flex-direction: column; gap: 2px; }
-.hud-title .item-guide .head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 800;
-}
-.hud-title .item-guide .tag {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
-  white-space: nowrap;
-}
-.hud-title .item-guide .desc {
-  font-size: 12.5px;
-  line-height: 1.45;
-  opacity: 0.82;
 }
 
 /* ── 레이스: 획득/사용 토스트 ── */
@@ -498,6 +454,25 @@ const STYLE = `
 .hud-toast .t-sub { font-size: 12.5px; font-weight: 700; opacity: 0.78; }
 `;
 
+// 두 주먹의 높이 차이로 조향 자세를 보여준다.
+function steerTip(deg, cls, text) {
+  const rad = deg * Math.PI / 180;
+  const dx = 39 * Math.cos(rad), dy = 39 * Math.sin(rad);
+  // 홍보.png의 P2 왼쪽 주먹을 좌우 대칭으로 그린다.
+  const fist = (x, y, side) => `<g transform="translate(${x} ${y}) scale(${side * 0.56} 0.56)"
+      fill="#efad80" stroke="#733d30" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M-8-28Q16-51 29-34Q38-25 33-11Q30-3 20-5L11 18Q4 44-15 42Q-31 40-31 14Z"/>
+    <path d="M-34-10Q-35-34-23-36Q-6-40 10-36Q20-33 17-18Q24-10 19 1Q24 12 16 19Q18 30 5 34L-13 39Q-29 38-32 22Q-38 14-35 3Q-38-4-34-10Z" fill="#ffcf9d"/>
+    <path d="M17-18Q2-21-22-19M19 1Q2 3-22 0M16 19Q2 22-19 19" fill="none" stroke="#b26b50"/>
+    <path d="M-25-30Q-12-35 5-31M19-32Q26-30 26-25" fill="none" stroke="#ffe7c6" stroke-width="4"/>
+  </g>`;
+  return `<div class="${cls}"><svg viewBox="0 0 160 134" aria-hidden="true">
+    <rect width="160" height="134" fill="#162d44"/>
+    <path d="M${80 - dx} ${67 - dy}L${80 + dx} ${67 + dy}" stroke="currentColor" stroke-width="3" stroke-dasharray="5 4"/>
+    ${fist(80 - dx, 67 - dy, 1)}${fist(80 + dx, 67 + dy, -1)}
+  </svg>${text}</div>`;
+}
+
 export class HUD {
   constructor() {
     this.root = el('div', 'hud-root');
@@ -505,7 +480,7 @@ export class HUD {
     document.body.appendChild(this.root);
 
     // 메뉴 포커스 항목 수(main이 % 연산에 쓴다). 읽기 전용.
-    this.TITLE_ITEMS = 1;   // 0 = 맵
+    this.TITLE_ITEMS = 2;   // 0 = 모드, 1 = 맵
     this.RESULT_ITEMS = 2;  // 0 = 재시작, 1 = 타이틀로
 
     // Player corner panels (index 0/1)
@@ -518,6 +493,7 @@ export class HUD {
     this.timerEl.style.display = 'none';
 
     // Small map name badge shown during race (top center, below timer)
+    this.distEl = el('div', 'hud-dist', this.root);
     this.mapBadgeEl = el('div', 'hud-map-badge', this.root);
     this.mapBadgeEl.style.display = 'none';
     this._mapName = '';
@@ -534,58 +510,49 @@ export class HUD {
     // Title screen
     this.titleEl = el('div', 'hud-title', this.root);
     const h1 = el('h1', null, this.titleEl);
-    h1.textContent = '한어울제 카트';
+    h1.textContent = '한어울 그랑프리';
 
-    // 포커스 항목 0 — 맵 선택. A/D로 값 변경.
+    // 포커스 항목 0 — 게임 모드. W/S로 포커스 이동, A/D로 값 변경.
+    const modeSelect = el('div', 'map-select', this.titleEl);
+    modeSelect.dataset.label = '모드';
+    this.modeSelectEl = modeSelect;
+    el('span', 'arrow', modeSelect).textContent = '◀';
+    this.titleModeName = el('span', 'map-name', modeSelect);
+    el('span', 'arrow', modeSelect).textContent = '▶';
+
+    // 포커스 항목 1 — 맵 선택. A/D로 값 변경.
     const mapSelect = el('div', 'map-select', this.titleEl);
+    mapSelect.dataset.label = '맵';
     this.mapSelectEl = mapSelect;
     const arrowLeft = el('span', 'arrow', mapSelect);
     arrowLeft.textContent = '◀';
-    this.titleMapName = el('span', 'map-name', mapSelect);
+    const mapLabel = el('span', null, mapSelect);
+    this.titleMapName = el('span', 'map-name', mapLabel);
     this.titleMapName.textContent = '';
+    // 기록 모드처럼 맵이 고정됐을 때만 보이는 자물쇠 (setMapLocked)
+    mapLabel.insertAdjacentHTML('beforeend', '<svg class="map-lock" viewBox="0 0 24 24" aria-label="맵 고정">'
+      + '<path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/>'
+      + '<rect x="4" y="11" width="16" height="11" rx="2.5" fill="currentColor"/></svg>');
     const arrowRight = el('span', 'arrow', mapSelect);
     arrowRight.textContent = '▶';
     this.mapDifficultyEl = el('div', 'map-difficulty', this.titleEl);
     this.mapDifficultyEl.textContent = '★☆☆';
     this.mapHintEl = el('div', 'map-hint', this.titleEl);
-    this.mapHintEl.textContent = 'A / D 로 변경 · 누른 채 두면 1초마다';
+    this.mapHintEl.textContent = '손을 두 번 쥐었다 펴 시작';
+
+    // 손 조향 안내: 양손 높이차로 꺾는다. 처음 하는 사람이 너무 크게 돌리지 않게 적정 각도를 보여준다.
+    el('div', 'steer-tip', this.titleEl).innerHTML =
+      steerTip(0, '', '직진') + steerTip(25, 'good', '✔ 적당함') + steerTip(60, 'bad', '✘ 너무 많이 꺾음');
 
     // '시작'은 포커스 항목이 아니다 — Enter는 포커스와 무관하게 항상 시작 하나를 뜻한다.
     const prompt = el('div', 'prompt', this.titleEl);
-    prompt.textContent = 'Start 버튼 또는 Enter로 시작';
-    const controls = el('div', 'controls', this.titleEl);
-    controls.innerHTML =
-      'P1(빨강): WASD 주행 · 왼쪽 Shift 아이템<br>' +
-      'P2(파랑): 방향키 주행 · 오른쪽 Shift 아이템<br>' +
-      '게임패드: RT 가속 · LT 브레이크 · 좌스틱 조향 · X/LB 아이템 · Start 일시정지<br>' +
-      '메뉴: W/S 항목 · A/D 값 · Enter(A) 결정 · Backspace(B) 취소';
-    // 아이템 효과 안내 — 아이템이 무엇을 하는지 보여줄 곳이 없어 조작이 '먹통'처럼 느껴졌다.
-    // 아이템전 전용이므로 항상 표시한다(.item-guide의 CSS 기본값이 display:flex).
-    this.itemGuideEl = el('div', 'item-guide', this.titleEl);
-    for (const key of ITEM_ORDER) {
-      const info = ITEM_INFO[key];
-      const card = el('div', 'card', this.itemGuideEl);
-      card.style.borderLeftColor = info.color;
-      const icon = el('div', 'icon', card);
-      icon.style.color = info.color;
-      icon.innerHTML = itemIconSVG(key, 26);
-      const body = el('div', 'body', card);
-      const head = el('div', 'head', body);
-      const nm = el('span', null, head);
-      nm.textContent = info.name;
-      nm.style.color = info.color;
-      const tag = el('span', 'tag', head);
-      tag.textContent = info.short;
-      const desc = el('div', 'desc', body);
-      desc.textContent = info.desc;
-    }
-
+    prompt.textContent = 'Enter / Start 로 시작';
     this.padCountEl = el('div', 'pad-count', this.titleEl);
     this.padCountEl.textContent = '연결된 게임패드: 0';
     this.titleEl.style.display = 'none';
 
     // 타이틀 포커스 대상(순서 = index)
-    this._titleFocusEls = [this.mapSelectEl];
+    this._titleFocusEls = [this.modeSelectEl, this.mapSelectEl];
     this._titleFocus = 0;
 
     // 획득/사용 토스트: 플레이어별 1개. main을 거치지 않고 players[].item 변화로 직접 감지한다.
@@ -602,7 +569,7 @@ export class HUD {
     this.resultsEl = el('div', 'hud-results', this.root);
     const panel = el('div', 'panel', this.resultsEl);
     this.resultsTitle = el('h2', null, panel);
-    this.resultsTitle.textContent = 'RESULTS';
+    this.resultsTitle.textContent = '❄ 레이스 결과 ❄';
     // 자동 복귀 카운트다운 — 기록 위. 손 제스처로만 조작하다 멈춰도 결과 화면에 갇히지 않게 한다.
     this.resultsTimeoutEl = el('div', 'result-timeout', panel);
     this.resultsTimeoutEl.style.visibility = 'hidden';
@@ -662,9 +629,9 @@ export class HUD {
     return i;
   }
 
-  // i: 0 = 맵 (타이틀의 유일한 포커스 항목)
+  // i: 0 = 모드, 1 = 맵
   setTitleFocus(i) {
-    this._titleFocus = this._applyFocus(this._titleFocusEls, i, '#4dd0ff');
+    this._titleFocus = this._applyFocus(this._titleFocusEls, i, '#ffda87');
     return this._titleFocus;
   }
 
@@ -674,7 +641,7 @@ export class HUD {
     return this._resultFocus;
   }
 
-  update({ players = [], state = 'menu', countdown = null, raceTime = 0, splitLayout = 'single' } = {}) {
+  update({ players = [], state = 'menu', countdown = null, raceTime = 0, splitLayout = 'single', distText } = {}) {
     // Toggle major screens
     this.titleEl.style.display = state === 'menu' ? 'flex' : 'none';
     this.countdownEl.style.display = state === 'countdown' ? 'flex' : 'none';
@@ -695,11 +662,16 @@ export class HUD {
     }
 
     this.timerEl.textContent = fmtTime(raceTime);
+    this.distEl.classList.toggle('on', showHudChrome && !!distText);
+    this.distEl.textContent = distText || '';
     this.mapBadgeEl.style.display = state === 'race' ? 'block' : 'none';
 
     // Layout: split vs single
     const isSplit = splitLayout === 'split';
     this.splitLine.style.display = isSplit ? 'block' : 'none';
+
+    // 1인 모드에서는 쓰지 않는 패널을 숨긴다.
+    this.playerPanels.forEach((p, i) => { if (i >= players.length) p.el.style.display = 'none'; });
 
     players.forEach((p, i) => {
       const panel = this.playerPanels[i];
@@ -708,8 +680,9 @@ export class HUD {
       panel.dot.style.background = colorHex;
       panel.dot.style.color = colorHex;
       panel.nameSpan.textContent = p.name || `P${i}`;
-      panel.rank.textContent = p.rank === 1 ? '1st' : p.rank === 2 ? '2nd' : `${p.rank}th`;
-      panel.lap.textContent = `LAP ${Math.min(p.lap, p.totalLaps)}/${p.totalLaps}`;
+      panel.rank.textContent = players.length < 2 ? '' : p.rank === 1 ? '1st' : p.rank === 2 ? '2nd' : `${p.rank}th`;
+      // lapText: 1분 30초 주행처럼 랩 대신 다른 값(거리)을 보여줄 때 main이 넘긴다.
+      panel.lap.textContent = p.lapText || `LAP ${Math.min(p.lap, p.totalLaps)}/${p.totalLaps}`;
       panel.speed.textContent = `${Math.round((p.speed || 0) * 3.6)} km/h`;
       // 아이콘 SVG는 키가 바뀔 때만 다시 그린다(매 프레임 innerHTML 재파싱 방지).
       const itemKey = p.item || null;
@@ -784,7 +757,8 @@ export class HUD {
       const name = el('div', 'name', row);
       name.textContent = r.name;
       const time = el('div', 'time', row);
-      time.textContent = r.finishTime != null ? fmtTime(r.finishTime) : 'DNF';
+      // valueText: 1분 30초 주행은 시간 대신 거리를 보여준다.
+      time.textContent = r.valueText || (r.finishTime != null ? fmtTime(r.finishTime) : 'DNF');
     });
   }
 
@@ -848,6 +822,16 @@ export class HUD {
 
   setPadCount(n) {
     this.padCountEl.textContent = `연결된 게임패드: ${n}`;
+  }
+
+  // label: 타이틀 모드 항목 문구. items: 아이템전이면 아이템 안내 카드를 보여준다.
+  setModeInfo({ label, items } = {}) {
+    this.titleModeName.textContent = label || '';
+  }
+
+  // 맵 고정 중이면 좌우 화살표 대신 자물쇠를 보여준다.
+  setMapLocked(locked) {
+    this.mapSelectEl.classList.toggle('locked', locked);
   }
 
   setMapInfo({ name, difficulty } = {}) {

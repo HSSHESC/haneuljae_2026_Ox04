@@ -40,12 +40,34 @@ OPEN_BROWSER = True
 ROOT = os.path.dirname(os.path.abspath(__file__))
 HAND_SCRIPT = os.path.join(ROOT, "handsteer", "hand_steering.py")
 RUNTIME_JSON = os.path.join(ROOT, "runtime.json")
+# 리더보드 서버 주소처럼 GitHub에 올리지 않는 값. 형식은 .env.example 참고.
+ENV_PATH = os.path.join(ROOT, ".env")
+
+
+def load_env(path):
+    """KEY=VALUE 줄로 된 .env 파일을 읽는다(# 주석, 빈 줄 무시). 파일이 없으면 빈 dict."""
+    env = {}
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    env[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return env
 
 
 def write_runtime(hand_on, cameras):
     """게임(camview.js)이 읽어 갈 현재 실행 상태. 손동작이 꺼져 있으면 카메라 칸을 아예 안 띄운다."""
     import json
-    data = {"handSteering": bool(hand_on), "cameras": int(cameras), "streamPort": 8090}
+    env = load_env(ENV_PATH)
+    data = {"handSteering": bool(hand_on), "cameras": int(cameras), "streamPort": 8090,
+            # 리더보드(src/leaderboard.js)가 읽는다. .env 가 없으면 기록 전송만 안 된다.
+            "leaderboardUrl": env.get("LEADERBOARD_URL", ""), "leaderboardRev": env.get("LEADERBOARD_REV", "")}
+    if not data["leaderboardUrl"]:
+        print("[웹] .env 에 LEADERBOARD_URL 이 없다. 게임은 되지만 기록이 리더보드에 올라가지 않는다.")
     try:
         with open(RUNTIME_JSON, "w", encoding="utf-8") as f:
             json.dump(data, f)
@@ -94,11 +116,11 @@ def start_hand_steering():
               "hand_landmarker/float16/1/hand_landmarker.task")
         return None
 
-    for mod in ("cv2", "mediapipe", "vgamepad"):
+    for mod in ("cv2", "mediapipe"):
         try:
             __import__(mod)
         except ImportError:
-            print(f"[손] 패키지 '{mod}' 가 없다 →  pip install opencv-python mediapipe vgamepad")
+            print(f"[손] 패키지 '{mod}' 가 없다 →  pip install opencv-python mediapipe")
             return None
 
     args = [sys.executable, HAND_SCRIPT]

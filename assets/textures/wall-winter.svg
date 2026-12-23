@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="64" viewBox="0 0 1024 64">
+  <defs>
+    <pattern id="ribbon" width="256" height="64" patternUnits="userSpaceOnUse">
+      <path fill="#bd1537" d="M0 0H256V64H0z"/>
+      <path fill="#00604c" d="M78 0H210L178 64H46z"/>
+      <path fill="#ffd478" d="M68 0H76L44 64H36zM212 0H220L188 64H180z"/>
+      <g transform="translate(128 34)" stroke="#fffbed" stroke-width="3" fill="none">
+        <path id="arm" d="M0 -20V20M-6 -16L0 -10L6 -16M-6 16L0 10L6 16"/>
+        <use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(-60)"/>
+      </g>
+      <path fill="#fff" d="M0 0H256V9Q200 5 188 9T90 9T0 9Z"/>
+      <path fill="#790f32" opacity=".4" d="M0 58H256V64H0z"/>
+    </pattern>
+  </defs>
+  <rect width="1024" height="64" fill="url(#ribbon)"/>
+</svg>

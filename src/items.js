@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 
 const BOX_RESPAWN = 3;      // 초
-const PICKUP_RADIUS = 1.6;  // m
+const BOX_SIZE = 1.9;       // m — 선물상자 표시 크기(한 변)
+// 카트 몸체(kart.js KART_RADIUS 1.2)가 상자 옆면에 닿는 거리에서 먹는다.
+const PICKUP_RADIUS = BOX_SIZE / 2 + 1.2;  // m (= 2.15)
 const SHELL_SPEED = 25;     // m/s (+ 사용자 속도)
 const SHELL_RADIUS = 0.45;
 const SHELL_HIT_RADIUS = 1.2;
@@ -30,6 +32,45 @@ const ITEM_TYPES = ['mushroom', 'shell', 'banana', 'star', 'balloon'];
 
 const _tmpVec = new THREE.Vector3(); // _spawnBalloon 전방 탐침용 (프레임당 할당 방지)
 
+// 기존 큐브의 네 옆면과 윗면을 따라 금색 리본을 감는다. 별도 텍스처나 메시가 필요 없다.
+function giftMaterial(hasModel) {
+  const mat = new THREE.MeshBasicMaterial();
+  mat.onBeforeCompile = shader => {
+    // GLB는 한 변 0.5, 바닥 원점. 폴백은 한 변 1, 중심 원점.
+    shader.vertexShader = 'varying vec3 vGift;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', `#include <begin_vertex>
+      vGift = ${hasModel ? 'position * 2.0 - vec3(0., 0.5, 0.)' : 'position'};`);
+    shader.fragmentShader = 'varying vec3 vGift;\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>', `
+      vec3 p = abs(vGift);
+      float side = min(p.x, p.z);
+      float band = min(side, p.y);
+      vec3 paper = p.x > p.z ? vec3(0.005, 0.36, 0.15) : vec3(0.85, 0.01, 0.045);
+      if (p.y > 0.455) paper = vec3(1., 0.96, 0.82);
+      vec3 gold = mix(vec3(1., 0.52, 0.025), vec3(1., 0.96, 0.55), smoothstep(0.05, 0.085, band));
+      diffuseColor.rgb = mix(gold, paper, smoothstep(0.085, 0.10, band));
+      // 리본 중앙에 흰색 별 장식
+      vec2 q = vec2(side, min(p.y, max(p.x, p.z)));
+      float star = max(q.x, q.y) + 2.4 * min(q.x, q.y);
+      diffuseColor.rgb = mix(vec3(1.), diffuseColor.rgb, smoothstep(0.155, 0.18, star));
+      `);
+  };
+  mat.customProgramCacheKey = () => 'gift-' + hasModel;
+  return mat;
+}
+
+// 반투명 유리 대신 밝은 얼음색 외곽과 하이라이트를 사용한다.
+function iceMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x008bff, roughness: 0.18 });
+  mat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      float rim = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+      totalEmissiveRadiance = mix(vec3(0., 0.23, 0.95), vec3(0.8, 1., 1.), smoothstep(0.22, 0.7, rim));
+      `);
+  };
+  return mat;
+}
+
 export class ItemSystem {
   // items: assets.js가 만든 { box, orb } (각각 THREE.Group 템플릿, 로드 실패 시 null) — 3번째 인자 생략 시 전부 폴백.
   constructor(scene, track, items) {
@@ -37,19 +78,11 @@ export class ItemSystem {
     this.track = track;
     this._items = items || null;
 
-    // 폴백용 공유 지오메트리/머티리얼 (해당 GLB 에셋이 없을 때만 실제로 쓰인다)
-    this._boxGeo = new THREE.BoxGeometry(1.1, 1.1, 1.1);
-    this._boxMat = new THREE.MeshStandardMaterial({
-      color: 0x66ccff,
-      transparent: true,
-      opacity: 0.55,
-      emissive: 0x2288cc,
-      emissiveIntensity: 0.6,
-      roughness: 0.2,
-      metalness: 0.1,
-    });
-    this._balloonGeo = new THREE.SphereGeometry(0.35, 10, 8);
-    this._balloonMat = new THREE.MeshStandardMaterial({ color: 0x3fb6e8, roughness: 0.3, metalness: 0.05 });
+    // GLB와 폴백 모두 같은 표시 크기와 재질을 사용한다. 판정 반경은 별도 상수다.
+    this._boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    this._boxMat = giftMaterial(!!items?.box);
+    this._balloonGeo = new THREE.SphereGeometry(0.5, 10, 8);
+    this._balloonMat = iceMaterial();
 
     // 등껍질/바나나는 GLB 대체 모델이 없다 — 절차 생성 템플릿을 1회 만들고 인스턴스마다 clone()한다.
     // (Object3D.clone()은 지오메트리/머티리얼을 참조 공유하고 계층만 복제하므로 비용이 낮다)
@@ -69,7 +102,7 @@ export class ItemSystem {
       this.boxes.push({
         mesh,
         basePos: mesh.position.clone(),
-        baseScale: mesh.scale.clone(), // GLB 박스는 wrapper.scale(2.8)이 이미 박혀 있다 — 리스폰 시 이 값으로 복원
+        baseScale: mesh.scale.clone(), // 재시작과 리스폰 시 표시 배율 복원
         active: true,
         respawnTimer: 0,
         spinPhase: Math.random() * Math.PI * 2,
@@ -111,38 +144,43 @@ export class ItemSystem {
     });
   }
 
-  // 아이템 박스 메시 생성: GLB 에셋이 있으면 clone(), 없으면 폴백 지오메트리로 만든 Mesh.
-  _makeBoxMesh() {
-    if (this._items && this._items.box) {
-      const mesh = this._items.box.clone();
-      mesh.userData.sharedAsset = true; // 공유 GLB 사본 표식 — dispose 금지 대상
+  // 사본에만 공유 재질을 적용한다. GLB 원본과 지오메트리는 변경하지 않는다.
+  _displayMesh(template, geometry, material, size, originalSize) {
+    if (!template) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.scale.setScalar(size);
       return mesh;
     }
-    return new THREE.Mesh(this._boxGeo, this._boxMat);
+    const mesh = template.clone();
+    mesh.userData.sharedAsset = true;
+    mesh.traverse(obj => { if (obj.isMesh) obj.material = material; });
+    mesh.scale.multiplyScalar(size / originalSize);
+    return mesh;
   }
 
-  // 물풍선 발사체 메시 생성: GLB 에셋이 있으면 clone(), 없으면 폴백 지오메트리로 만든 Mesh.
+  _makeBoxMesh() {
+    return this._displayMesh(this._items?.box, this._boxGeo, this._boxMat, BOX_SIZE, 1.4);
+  }
+
   _makeOrbMesh() {
-    if (this._items && this._items.orb) {
-      const mesh = this._items.orb.clone();
-      mesh.userData.sharedAsset = true;
-      return mesh;
-    }
-    return new THREE.Mesh(this._balloonGeo, this._balloonMat);
+    return this._displayMesh(this._items?.orb, this._balloonGeo, this._balloonMat, 1.5, 0.7);
   }
 
   // 등껍질 절차 형상: 돔(초록) + 테(진초록 토러스) + 배(연베이지 원판). 그룹 원점 = 껍질 중심.
   _buildShellTemplate() {
     const group = new THREE.Group();
     group.name = 'shell-template';
+    group.scale.setScalar(1.6);
 
     const domeGeo = new THREE.SphereGeometry(SHELL_RADIUS, 16, 10, 0, Math.PI * 2, 0, 1.15);
-    const domeMat = new THREE.MeshStandardMaterial({ color: 0x2f9e46, roughness: 0.35 });
-    group.add(new THREE.Mesh(domeGeo, domeMat));
+    const domeMat = new THREE.MeshStandardMaterial({ color: 0x14ec80, emissive: 0x006438, roughness: 0.35 });
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    dome.position.y = -SHELL_RADIUS * Math.cos(1.15); // 돔 하단과 금색 테를 맞춘다.
+    group.add(dome);
 
     const rimGeo = new THREE.TorusGeometry(0.42, 0.07, 8, 20);
     rimGeo.rotateX(-Math.PI / 2);
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x1c6b30, roughness: 0.4 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xffdf79, emissive: 0xbd6509, roughness: 0.4 });
     const rim = new THREE.Mesh(rimGeo, rimMat);
     rim.position.y = 0;
     group.add(rim);
@@ -161,12 +199,13 @@ export class ItemSystem {
   _buildBananaTemplate() {
     const group = new THREE.Group();
     group.name = 'banana-template';
+    group.scale.setScalar(1.7);
     const R = 0.34;
     const arc = Math.PI * 0.95;
 
     const bodyGeo = new THREE.TorusGeometry(R, 0.11, 8, 14, arc);
     bodyGeo.rotateX(-Math.PI / 2); // XZ 평면에 눕힘
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf0c62a, roughness: 0.55 });
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xffe328, emissive: 0xbd7500, roughness: 0.55 });
     group.add(new THREE.Mesh(bodyGeo, bodyMat));
 
     const stemGeo = new THREE.CylinderGeometry(0.045, 0.03, 0.14, 6);
@@ -213,13 +252,13 @@ export class ItemSystem {
       box.spinPhase += dt;
       if (box.active) {
         box.mesh.rotation.y += dt * 1.4; // 텍스처가 있는 상자를 2축으로 굴리면 문양이 뒤집혀 읽혀 y축만 회전한다
-        box.mesh.position.y = box.basePos.y + Math.sin(box.spinPhase * 2) * 0.12;
+        box.mesh.position.y = box.basePos.y + 0.24 + Math.sin(box.spinPhase * 2) * 0.12;
       } else {
         box.respawnTimer -= dt;
         if (box.respawnTimer <= 0) {
           box.active = true;
           box.mesh.visible = true;
-          box.mesh.scale.copy(box.baseScale); // GLB 박스는 baseScale이 2.8 — setScalar(1)로 되돌리면 안 된다
+          box.mesh.scale.copy(box.baseScale);
         }
       }
     }
@@ -502,7 +541,7 @@ export class ItemSystem {
       // 페이드인 0.15s / 페이드아웃(남은 수명 1.0s 구간)
       const fadeIn = Math.min(1, p.age / 0.15);
       const fadeOut = Math.min(1, p.life / 1.0);
-      p.mesh.material.opacity = 0.42 * Math.max(0, Math.min(fadeIn, fadeOut));
+      p.mesh.material.opacity = 0.65 * Math.max(0, Math.min(fadeIn, fadeOut));
 
       if (p.life <= 0) {
         this.scene.remove(p.mesh);

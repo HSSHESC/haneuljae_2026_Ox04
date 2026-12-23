@@ -254,6 +254,30 @@ export class Track {
     return out;
   }
 
+  // 샘플 간격(수 m)보다 고운 진행도(리더보드 1분 30초 주행의 0.1m 거리용).
+  // 구간 [i0, i0+1] 에서 중심점과 접선을 선형 보간하고, 질의점에서 내린 수선의 발이 놓이는 s 를 푼다.
+  //   f(s) = (q - A - s·e) · (dA + s·g) = 0   (e = B - A, g = dB - dA)  → s 에 대한 2차식
+  // 접선을 보간하므로 코너에서 좌우로 벗어나 있어도 같은 지점으로 잡힌다(최근접 샘플 접선으로만
+  // 투영하면 오프셋 5m 에서 0.3m 까지 어긋난다). 결과는 bestI 기준이라 t 와 같은 프레임에 0/1 을 넘는다.
+  _fineT(q, bestI, i0) {
+    const i1 = (i0 + 1) % SAMPLES;
+    const A = this._pts[i0], B = this._pts[i1], dA = this._dirs[i0], dB = this._dirs[i1];
+    const wx = q.x - A.x, wz = q.z - A.z, ex = B.x - A.x, ez = B.z - A.z;
+    const gx = dB.x - dA.x, gz = dB.z - dA.z;
+    const c2 = -(ex * gx + ez * gz);
+    const c1 = wx * gx + wz * gz - (ex * dA.x + ez * dA.z);
+    const c0 = wx * dA.x + wz * dA.z;
+    let s;
+    if (Math.abs(c2) < 1e-9) s = c1 !== 0 ? -c0 / c1 : 0;
+    else {
+      const disc = Math.sqrt(Math.max(0, c1 * c1 - 4 * c2 * c0));
+      const r1 = (-c1 + disc) / (2 * c2), r2 = (-c1 - disc) / (2 * c2);
+      s = Math.abs(r1 - 0.5) < Math.abs(r2 - 0.5) ? r1 : r2;   // 구간 안쪽 근
+    }
+    s = Math.min(1, Math.max(0, s));
+    return (bestI + (i0 === bestI ? s : s - 1)) / SAMPLES;
+  }
+
   // 최근접 탐색. hint: 전 프레임 인덱스(optional) — 있으면 국소 탐색
   //
   // 2층(오버패스) 맵에서는 같은 XZ에 노면이 두 번 지나가므로 XZ 투영만으로는 레벨을
@@ -332,6 +356,7 @@ export class Track {
     if (scExtra > 0 && Math.abs(lateral) > hwBase) surfaceFactor = SHORTCUT_SURFACE;
     return {
       t: bestI / SAMPLES,
+      tFine: this._fineT(position, bestI, proj >= 0 ? bestI : nbI),
       index: bestI, // 다음 프레임 hint 용 (계약 외 보너스 필드)
       roadPoint,
       roadDir,
@@ -1527,9 +1552,9 @@ export class Track {
     const treeTrunkGeo = this._own(new THREE.CylinderGeometry(0.25, 0.35, 1.6, 6));
     const treeTopGeo = this._own(new THREE.ConeGeometry(1.6, 3.2, 7));
     const trunkMat = this._mat(THREE.MeshLambertMaterial, 0x6b4a2b, null);
-    const topMat = this._mat(THREE.MeshLambertMaterial, 0x2f7031, null);
+    const topMat = this._mat(THREE.MeshLambertMaterial, 0x09654d, null);
     const rockGeo = this._own(new THREE.DodecahedronGeometry(1, 0));
-    const rockMat = this._mat(THREE.MeshLambertMaterial, 0x8d8d85, null);
+    const rockMat = this._mat(THREE.MeshLambertMaterial, 0xb0cce0, null);
 
     let seed = 7;
     const rand = () => {

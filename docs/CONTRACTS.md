@@ -358,8 +358,8 @@ export class InputManager {
   //   P1 = 방향키 이동 + ShiftRight(아이템, Period도 허용)
   //   Esc = pause(공용). 아이템은 좌/우 Shift로 플레이어를 가른다.
   // 게임패드가 연결된 플레이어는 게임패드 우선, 없으면 키보드.
-  //   ★ 패드가 꽂혀 있으면 그 슬롯은 키보드를 읽지 않는다 — 손동작(가상 패드) 사용 중에는
-  //     WASD/방향키가 steer에 실리지 않고 getMenuInput() 경로로만 들어온다.
+  //   ★ 손 인식(handsteer, http://localhost:8090/input) 입력이 오는 슬롯은 손 → 패드 → 키보드 순으로 쓴다.
+  //     손 인식이나 패드가 잡힌 슬롯은 WASD/방향키가 steer에 실리지 않고 getMenuInput() 경로로만 들어온다.
 
   getMenuInput()                       // (v5) 메뉴 조작 — 전부 이번 프레임 엣지.
   // → { up, down, left, right, confirm, cancel }
