@@ -26,8 +26,8 @@ const RESULT_TIMEOUT = 30; // 결과 화면 자동 복귀(초). 손 제스처만
 // 끝나면 이름을 받아 리더보드에 올린다. 나머지는 맵을 자유롭게 고르고 결과 화면에 표시만 한다.
 const MODES = [
   { key: 'item',  type: 'item', players: 2, label: '아이템전 · 2인' },
-  { key: 'time',  type: 'time', players: 1, label: '타임어택 · 1인 (자유 맵)' },
-  { key: 'dist',  type: 'dist', players: 1, label: '1분 30초 주행 · 1인 (자유 맵)' },
+  { key: 'time',  type: 'time', players: 1, label: '타임어택 · 1인 (자유맵, 기록X)' },
+  { key: 'dist',  type: 'dist', players: 1, label: '1분 30초 주행 · 1인 (자유맵, 기록X)' },
   { key: 'time1', type: 'time', players: 1, label: '타임어택 · 1인 (기록)', record: true },
   { key: 'dist1', type: 'dist', players: 1, label: '1분 30초 주행 · 1인 (기록)', record: true },
 ];
@@ -36,6 +36,7 @@ const RECORD_LAPS = 3;      // 타임어택 랩 수 (설정의 랩 수와 무관
 const DIST_LIMIT = 90;      // 1분 30초 주행 제한 시간(초)
 // record 모드 맵을 고정하려면 tracks.js 의 id 를 넣는다. null 이면 타이틀에서 고른 맵으로 달린다.
 const RECORD_TRACK_ID = 'harbor-viaduct';
+const DUO_TRACK_ID = 'green-circuit';   // 2인전 기본 맵. 다른 모드에서 2인전으로 오면 이 맵으로 바뀐다
 
 const MAP_STORAGE_KEY = 'kart-map';
 const MAP_HOLD_ON = 0.5;        // 이 값을 넘으면 "기울인 상태"로 본다
@@ -63,10 +64,13 @@ const MENU_EDGE_IDLE = 9;       // "직전 엣지 없음"을 뜻하는 충분히
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+// 화면 배율(예: 125%)만큼 크게 그리지 않는다. 내장 GPU(UHD 620)에서 2인 분할 화면을 그리다 Chrome GPU
+// 프로세스가 멈춰 화면이 하얘지는 일이 있어, 그리는 픽셀 수와 그림자 비용을 줄였다.
+const MAX_PIXEL_RATIO = 1;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;   // PCFSoft 보다 샘플이 적다
 renderer.setClearColor(SKY_COLOR, 1);
 
 const scene = new THREE.Scene();
@@ -127,6 +131,7 @@ let splitMode = 'auto';      // 설정의 화면 분할 값. 1인 모드에서�
 
 let modeIndex = 0;
 let titleFocus = 0;          // 0 = 모드, 1 = 맵. 타이틀 진입 시 모드
+let camLock = false;         // 카메라 2대가 연결돼 2인전으로 잠긴 상태
 let distFinal = null;        // 1분 30초 주행 종료 순간의 카트별 coursePos (종료 전 null)
 
 let state = 'title';       // 'title' | 'countdown' | 'race' | 'entry'(기록 이름 입력) | 'finished'
@@ -225,7 +230,7 @@ function cancelMapPreview() {
 
 // 포커스가 있는 항목(모드 / 맵)을 한 칸 바꾼다.
 function stepTitleItem(dir) {
-  if (titleFocus === 0) setModeIndex(modeIndex + dir, true);
+  if (titleFocus === 0) { if (lockedModeIndex() < 0) setModeIndex(modeIndex + dir, true); }
   else setMapIndex(mapIndex + dir, true);
 }
 
@@ -339,6 +344,15 @@ function lockedTrackIndex() {
   return TRACKS.findIndex((t) => t.id === RECORD_TRACK_ID);
 }
 
+// 카메라 2대가 연결돼 있으면 2인전만 고를 수 있다. 잠겨 있으면 그 모드 인덱스, 아니면 -1.
+function lockedModeIndex() {
+  return camLock ? MODES.findIndex((m) => m.players === 2) : -1;
+}
+
+function duoTrackIndex() {
+  return TRACKS.findIndex((t) => t.id === DUO_TRACK_ID);
+}
+
 function loadModeIndex() {
   try {
     const i = MODES.findIndex((m) => m.key === localStorage.getItem(MODE_STORAGE_KEY));
@@ -353,6 +367,8 @@ function applySplitMode() {
 
 // 모드를 바꾸면 아이템 on/off, 화면 분할, 카트 수(타이틀 프리뷰)를 같이 맞춘다.
 function setModeIndex(i, announce) {
+  if (lockedModeIndex() >= 0) i = lockedModeIndex();
+  const wasDuo = mode().players === 2;
   modeIndex = ((i % MODES.length) + MODES.length) % MODES.length;
   try { localStorage.setItem(MODE_STORAGE_KEY, mode().key); } catch (e) { /* 무시 */ }
   hud.setModeInfo({ label: mode().label, items: mode().type === 'item' });
@@ -361,8 +377,10 @@ function setModeIndex(i, announce) {
   if (itemSystem) itemSystem.setEnabled(mode().type === 'item');
   const li = lockedTrackIndex();
   hud.setMapLocked(li >= 0);
-  const moved = li >= 0 && li !== mapIndex;
-  if (moved) { cancelMapPreview(); setMapIndex(li, false); buildTrack(TRACKS[mapIndex]); }
+  // 맵을 옮길 곳: 기록 모드면 고정 맵, 다른 모드에서 2인전으로 들어왔으면 2인전 기본 맵.
+  const target = li >= 0 ? li : mode().players === 2 && !wasDuo ? duoTrackIndex() : -1;
+  const moved = target >= 0 && target !== mapIndex;
+  if (moved) { cancelMapPreview(); setMapIndex(target, false); buildTrack(TRACKS[mapIndex]); }
   if (track && (moved || karts.length !== mode().players)) buildKarts();
   if (announce) audio.play('menu');
 }
@@ -437,6 +455,7 @@ function buildTrack(def) {
   itemSystem.setEnabled(mode().type === 'item');   // 타임어택/1분 30초 주행은 아이템 없음
   boostPadCooldowns.clear(); // 맵 재구축 시 부스트 패드 쿨다운 초기화(패드 배치가 트랙마다 다르므로)
   if (hud) hud.setMapInfo({ name: def.name, difficulty: def.difficulty ?? 1 });
+  if (splitView) splitView.setTrackLength(track.length);   // 화면 분할 거리를 중심선으로 잰다
 }
 
 function disposeKarts() {
@@ -564,7 +583,7 @@ function applyQuality(quality) {
   const high = quality !== 'low';
   renderer.shadowMap.enabled = high;
   sun.castShadow = high;
-  renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio || 1, 2) : 1);
+  renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO) : 1);
   // shadowMap.enabled 토글은 이미 컴파일된 머티리얼 재컴파일이 필요하다.
   scene.traverse((o) => {
     if (o.material) {
@@ -638,7 +657,8 @@ function goToTitle() {
   distFinal = null;
   // 포커스는 모드에 두되, 아이템전을 하고 돌아왔으면 맵에 둔다(부팅 때는 state 가 이미 'title').
   // 손 조작은 W/S 를 낼 수 없어 다른 항목으로는 키보드·패드로만 간다.
-  titleFocus = state !== 'title' && mode().type === 'item' ? 1 : 0;
+  // 카메라 2대로 2인전에 잠겨 있으면 모드를 못 바꾸므로 맵에 둔다.
+  titleFocus = camLock || (state !== 'title' && mode().type === 'item') ? 1 : 0;
   state = 'title';
   hud.setTitleFocus(titleFocus);
   audio.stopEffects();
@@ -851,6 +871,18 @@ function frame(now) {
     switch (state) {
       case 'title': {
         // 항목 0 = 모드, 1 = 맵. W/S로 항목 이동, A/D(좌스틱·십자키·방향키)로 값 변경, Start/Enter로 시작.
+        // 카메라 2대가 연결되면 2인전으로 잠그고 맵을 고르게 한다. 1대로 줄면 잠금을 푼다.
+        const lock = inputManager.handCount() >= 2;
+        if (lock !== camLock) {
+          camLock = lock;
+          hud.setModeLocked(lock);
+          if (lock) {
+            setModeIndex(lockedModeIndex(), false);
+            titleFocus = 1;
+            hud.setTitleFocus(titleFocus);
+            mapPendingDir = 0;
+          }
+        }
         const menu = typeof inputManager.getMenuInput === 'function' ? inputManager.getMenuInput() : null;
         const edgeDir = menu ? (menu.right ? 1 : menu.left ? -1 : 0) : 0;
         if (menu && (menu.up || menu.down)) {
@@ -993,6 +1025,7 @@ function frame(now) {
       lap: k.lap,
       totalLaps: raceLaps(),
       lapText: isDist ? fmtDist(distanceOf(i)) : undefined,
+      finished: !!k.finished,   // 화면 위 랩 표시가 '완주!'로 바뀐다
       rank: k.rank || 1,
       item: k.item || null,
       speed: k.speed,
@@ -1066,6 +1099,7 @@ async function boot() {
     applySplitMode();
     mapIndex = loadMapIndex();
     if (lockedTrackIndex() >= 0) mapIndex = lockedTrackIndex();
+    else if (mode().players === 2 && duoTrackIndex() >= 0) mapIndex = duoTrackIndex();   // 2인전은 기본 맵으로 켠다
     hud.setMapLocked(lockedTrackIndex() >= 0);
     buildTrack(TRACKS[mapIndex]);
     goToTitle();

@@ -444,6 +444,11 @@ export class InputManager {
     return this._connectedCount;
   }
 
+  // 지금 손 인식 입력이 들어오는 플레이어 수(= 연결된 카메라 수). 카메라 2대면 2인전만 고를 수 있다.
+  handCount() {
+    return this._handNow.filter(Boolean).length;
+  }
+
   anyStartPressed() {
     return !!this._anyStartEdge;
   }

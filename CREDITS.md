@@ -44,8 +44,13 @@ Space Kit 낱개 모델은 원본에 카탈로그 좌표 `T=[2, 0, 1.5]`가 남�
 
 ## 외부 런타임 의존
 
-- [three.js](https://threejs.org) r170 — MIT. 번들하지 않고 `index.html`의 importmap이 jsDelivr CDN에서
-  받아 온다. 따라서 최초 실행에는 인터넷 연결이 필요하다.
+- [three.js](https://threejs.org) r170 — MIT, Copyright © 2010-2024 three.js authors.
+  게임이 쓰는 세 파일(`three.module.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`)만 `game/vendor/three/`에 그대로
+  넣었다(수정 없음). MIT 조건에 따라 원문 라이선스를 `game/vendor/three/LICENSE`로 함께 배포한다.
+- [MediaPipe](https://ai.google.dev/edge/mediapipe) Hand Landmarker 모델(`hand_landmarker.task`) — Google, Apache 2.0.
+  저장소에는 넣지 않고 `설치.bat`이 Google 저장소에서 받는다. 배포판에 넣어 나눠 줄 때는 이 출처를 함께 밝힌다.
+- 파이썬 패키지 mediapipe(Apache 2.0), opencv-contrib-python(Apache 2.0, 패키징 MIT), numpy(BSD) — 설치 때 받으며
+  저장소에는 넣지 않는다. 포터블 배포판의 `python/` 폴더에는 각 패키지의 라이선스 파일이 `*.dist-info` 안에 함께 들어간다.
 - 한글 웹폰트(Black Han Sans, Jua)는 `design/`의 시안에서만 Google Fonts로 불러오며, 게임 본편은
   사용하지 않는다.
 

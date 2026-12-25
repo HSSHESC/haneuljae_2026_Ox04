@@ -10,7 +10,7 @@ rem 설치가 끝나면 이 파일 옆에 "게임 실행.bat" 이 생긴다. 다
 
 rem 저장소 안에서 실행했다면 그 자리를 게임 폴더로 쓴다(다시 받지 않는다).
 set "INREPO="
-if exist "%~dp0run.py" (set "INREPO=1" & set "GAME=%~dp0.") else (set "GAME=%~dp0haneuljae_2026_Ox04")
+if exist "%~dp0run.py" (set "INREPO=1" & set "GAME=%~dp0.") else (set "GAME=%~dp0haneuljae_2026_Ox04\game")
 set "VPY=%GAME%\.venv\Scripts\python.exe"
 set "ZIP_URL=https://github.com/HSSHESC/haneuljae_2026_Ox04/archive/refs/heads/main.zip"
 set "MODEL_URL=https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
@@ -55,7 +55,7 @@ if defined INREPO goto :launcher_ok
 if exist "%~dp0게임 실행.bat" goto :launcher_ok
 > "%~dp0게임 실행.bat" echo @echo off
 >>"%~dp0게임 실행.bat" echo chcp 65001 ^>nul
->>"%~dp0게임 실행.bat" echo call "%%~dp0haneuljae_2026_Ox04\실행.bat"
+>>"%~dp0게임 실행.bat" echo call "%%~dp0haneuljae_2026_Ox04\game\실행.bat"
 :launcher_ok
 echo [1/3] 게임 파일 완료
 echo.
@@ -106,7 +106,7 @@ goto :stop
 echo.
 echo [문제] 프로그램 설치에 실패했습니다.
 echo   인터넷 연결을 확인하고 다시 더블클릭해 보세요.
-echo   계속 실패하면 haneuljae_2026_Ox04 폴더 안의 .venv 폴더를 지우고 다시 해 보세요.
+echo   계속 실패하면 haneuljae_2026_Ox04\game 폴더 안의 .venv 폴더를 지우고 다시 해 보세요.
 if exist "%GAME%\.venv\install-ok.txt" del "%GAME%\.venv\install-ok.txt"
 goto :stop
 

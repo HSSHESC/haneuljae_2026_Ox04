@@ -1,11 +1,13 @@
 // src/view.js — 동적 분할화면 (SplitView)
 // 체이스캠 2개 + 두 카트를 모두 담는 합체 카메라.
-// auto 모드는 거리 히스테리시스(26m/34m)로 합체↔세로분할을 전환하고,
+// auto 모드는 중심선 거리 히스테리시스(39m/51m)로 합체↔세로분할을 전환하고,
 // 전환 0.5s 동안 분할 화면이 좌우 화면 밖에서 미끄러져 들어온다(scissor wipe).
 import * as THREE from 'three';
 
-const MERGE_DIST = 26;        // 이하 → 합체
-const SPLIT_DIST = 34;        // 이상 → 분할 (사이 구간은 직전 상태 유지)
+// 거리는 트랙 중심선을 따라 잰다(1분 30초 주행 기록과 같은 기준, coursePos × 트랙 길이).
+// 한 바퀴 차이는 같은 자리이므로 한 바퀴로 나눈 나머지 중 짧은 쪽을 쓴다. 예전 직선거리 26/34m 의 1.5배.
+const MERGE_DIST = 39;        // 이하 → 합체
+const SPLIT_DIST = 51;        // 이상 → 분할 (사이 구간은 직전 상태 유지)
 const TRANSITION_TIME = 0.5;  // s
 
 // 오버패스(2층 교차) 층 분리 임계. 두 카트의 고도차가 이 값을 넘으면 서로 다른
@@ -111,6 +113,7 @@ export class SplitView {
     this.scene = scene;
 
     this.mode = 'auto';           // 'auto' | 'split' | 'single'
+    this.trackLength = 0;         // 중심선 한 바퀴 길이(m). setTrackLength 로 받는다
     this._splitActive = false;    // auto 히스테리시스의 현재 상태
     this._blend = 0;              // 0 = 합체, 1 = 분할 (전환 애니메이션)
 
@@ -142,6 +145,11 @@ export class SplitView {
     this.mode = mode;
     if (mode === 'split') this._splitActive = true;
     else if (mode === 'single') this._splitActive = false;
+  }
+
+  // 화면 분할 거리를 중심선으로 재기 위한 트랙 한 바퀴 길이(m). 맵을 바꿀 때 main이 넘긴다.
+  setTrackLength(length) {
+    this.trackLength = length || 0;
   }
 
   // 현재 화면 레이아웃 ('single' | 'split') — HUD의 splitLayout 용
@@ -195,11 +203,13 @@ export class SplitView {
     if (dy > LEVEL_SPLIT_DY) { this._splitActive = true; return; }
     if (dy > LEVEL_HOLD_DY && this._splitActive) return;
 
-    // ② 같은 층일 때의 거리 히스테리시스
-    const d = _pos.distanceTo(_tmp);
+    // ② 같은 층일 때의 거리 히스테리시스 — 중심선 거리. 아직 값이 없으면(트랙 길이 0 등) 직선거리.
+    let d = _pos.distanceTo(_tmp);
+    const gap = Math.abs((a.coursePos ?? NaN) - (b.coursePos ?? NaN)) % 1;
+    if (this.trackLength > 0 && Number.isFinite(gap)) d = Math.min(gap, 1 - gap) * this.trackLength;
     if (d > SPLIT_DIST) this._splitActive = true;
     else if (d < MERGE_DIST) this._splitActive = false;
-    // 26~34m 사이는 직전 상태 유지 (히스테리시스)
+    // 39~51m 사이는 직전 상태 유지 (히스테리시스)
   }
 
   _advanceBlend(dt) {

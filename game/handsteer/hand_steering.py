@@ -190,6 +190,14 @@ class WebPad:
     def release_button(self, button):
         self.held.discard(button)
 
+    def drop(self):
+        """카메라가 끊긴 자리. 게임에서 이 플레이어의 손 입력이 사라진다(카메라 2대 → 2인전 잠금도 풀린다)."""
+        self.reset()
+        with _pads_cond:
+            _pads.pop(self.key, None)
+            _pads_ver[0] += 1
+            _pads_cond.notify_all()
+
     def update(self):
         state = {"steer": round(self.steer, 4), "throttle": self.throttle, "brake": self.brake,
                  "stale": self.stale, "presses": dict(self.presses)}
@@ -907,8 +915,7 @@ class PlayerCam:
         self.last_steer = 0.0
         drop_frame(self.name.lower())
         threading.Thread(target=cap.release, daemon=True).start()   # 끊긴 장치는 닫는 데 오래 걸릴 수 있다
-        self.gamepad.reset()
-        self.gamepad.update()
+        self.gamepad.drop()
 
     def step(self, tune):
         if self.cap is None:

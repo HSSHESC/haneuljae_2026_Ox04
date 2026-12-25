@@ -192,6 +192,71 @@ const STYLE = `
 }
 .hud-dist.on { display: block; }
 .hud-dist.on ~ .hud-map-badge { top: 108px; }
+/* 랩과 완주 배지는 폭을 고정해 글자가 바뀌어도 중심이 움직이지 않는다. */
+.hud-lapbig {
+  --trim: #ffda87;
+  display: none;
+  position: absolute;
+  top: 14px;
+  transform: translateX(-50%) skewX(-7deg);
+  box-sizing: border-box;
+  width: clamp(128px, 12vw, 184px);
+  height: 44px;
+  border: 1px solid #ffffff52;
+  border-radius: 9px;
+  background: linear-gradient(165deg, #114945, #052432 75%);
+  box-shadow: inset 5px 0 var(--trim), 0 3px 0 #031b23, 0 5px 10px #00151c55;
+  font: 900 clamp(22px, 2vw, 30px)/1 'Segoe UI', 'Malgun Gothic', sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #fffbed;
+  text-shadow: 0 2px #001922;
+}
+.hud-lapbig.on { display: flex; align-items: center; justify-content: center; }
+.hud-lapbig.p1 { left: 25%; --trim: #ff5662; }
+.hud-lapbig.p2 { left: 75%; --trim: #65baff; }
+.hud-lapbig.solo { left: 50%; top: 64px; --trim: #ffda87; }
+.hud-lapbig.on.solo ~ .hud-map-badge { top: 118px; }
+.hud-lapbig.done {
+  z-index: 1;
+  color: #69ff90;
+  font-size: clamp(25px, 2.1vw, 31px);
+  letter-spacing: -.04em;
+  border: 2px solid #ffe195;
+  background: linear-gradient(#086149, #01382e);
+  box-shadow: 0 3px 0 #624225, 0 5px 12px #00151c66;
+  text-shadow: 0 2px #003123, 0 0 9px #4eff9255;
+}
+.hud-lapbig.done::before, .hud-lapbig.done::after {
+  content: '';
+  width: 15%;
+  height: 24px;
+  position: absolute;
+  left: 5%;
+  background: repeating-conic-gradient(#fff6cf 0 25%, transparent 0 50%) 0 0 / 12px 12px;
+  mask-image: linear-gradient(to right, black, #0003);
+}
+.hud-lapbig.done::after { left: auto; right: 5%; transform: scaleX(-1); }
+/* 카메라가 있는 작은 화면에서는 배지를 안쪽으로 이동한다. */
+@media (max-width: 1500px) {
+  body:has(.camview) .hud-lapbig.p1:not(.solo) { left: max(25%, 270px + max(74px, 6.9vw)); }
+  body:has(.camview) .hud-lapbig.p2 { left: min(75%, 100% - 270px - max(74px, 6.9vw)); }
+}
+@media (max-width: 1020px) {
+  body:has(.camview) .hud-lapbig:not(.solo) { top: 168px; }
+  body:has(.camview) .hud-lapbig.p1:not(.solo) { left: 25%; }
+  body:has(.camview) .hud-lapbig.p2 { left: 75%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hud-lapbig.pop { animation: lapbig-pop .42s ease-out; }
+  .hud-lapbig.done.pop { animation-duration: .6s; }
+}
+@keyframes lapbig-pop {
+  0% { transform: translateX(-50%) skewX(-7deg) scale(.91); }
+  28% { transform: translateX(-50%) skewX(-7deg) scale(1.15); }
+  60% { transform: translateX(-50%) skewX(-7deg) scale(.98); }
+  100% { transform: translateX(-50%) skewX(-7deg) scale(1); }
+}
 .hud-map-badge {
   position: absolute;
   top: 58px;
@@ -271,7 +336,7 @@ const STYLE = `
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(14px, 3vh, 28px);
+  gap: clamp(6px, 2.25vh, 26px);
   background: radial-gradient(ellipse, #00352999, #021b28df);
   text-align: center;
 }
@@ -303,6 +368,7 @@ const STYLE = `
   border: 1px solid #ffffff60;
   border-radius: 12px;
 }
+.hud-title .map-name.long { font-size: min(1em, 18px, 2.7vw); letter-spacing: -.035em; }
 .hud-title .map-select.hud-focus { background: #aa1632; }
 .hud-title .map-select::before {
   content: attr(data-label);
@@ -315,7 +381,22 @@ const STYLE = `
 .hud-title .map-select.locked .map-lock { display: inline-block; }
 .hud-title .map-select.locked .arrow { visibility: hidden; }
 .hud-title .map-difficulty { color: #ffe39f; letter-spacing: .2em; }
-.hud-title .map-hint { font-size: clamp(13px, 2vh, 18px); font-weight: 600; }
+.gesture-guide {
+  display: flex;
+  gap: 1.2em;
+  padding: .45em 1em;
+  border-radius: 12px;
+  background: #032329dc;
+  border: 1px solid #ffdf913d;
+  font-size: clamp(13px, min(2.3vh, 2.6vw), 22px);
+  font-weight: 800;
+}
+.gesture-guide > div:not([hidden]) { display: flex; align-items: center; gap: .4em; }
+.gesture-guide > div + div { border-left: 1px solid #fff4; padding-left: 1.2em; }
+.gesture-guide svg { height: 2.15em; }
+.gesture-guide span { color: #fffad6; font-size: 1.25em; }
+.gesture-guide b { color: #ffda87; font: 900 1.35em 'Segoe UI', sans-serif; }
+.gesture-guide div + div b { color: #8dffb0; }
 .hud-title .prompt {
   padding: 1.1vh 2em;
   color: #07352c;
@@ -454,24 +535,47 @@ const STYLE = `
 .hud-toast .t-sub { font-size: 12.5px; font-weight: 700; opacity: 0.78; }
 `;
 
-// 두 주먹의 높이 차이로 조향 자세를 보여준다.
-function steerTip(deg, cls, text) {
-  const rad = deg * Math.PI / 180;
-  const dx = 39 * Math.cos(rad), dy = 39 * Math.sin(rad);
   // 홍보.png의 P2 왼쪽 주먹을 좌우 대칭으로 그린다.
-  const fist = (x, y, side) => `<g transform="translate(${x} ${y}) scale(${side * 0.56} 0.56)"
+const fist = (x, y, side) => `<g transform="translate(${x} ${y}) scale(${side * 0.56} 0.56)"
       fill="#efad80" stroke="#733d30" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
     <path d="M-8-28Q16-51 29-34Q38-25 33-11Q30-3 20-5L11 18Q4 44-15 42Q-31 40-31 14Z"/>
     <path d="M-34-10Q-35-34-23-36Q-6-40 10-36Q20-33 17-18Q24-10 19 1Q24 12 16 19Q18 30 5 34L-13 39Q-29 38-32 22Q-38 14-35 3Q-38-4-34-10Z" fill="#ffcf9d"/>
     <path d="M17-18Q2-21-22-19M19 1Q2 3-22 0M16 19Q2 22-19 19" fill="none" stroke="#b26b50"/>
     <path d="M-25-30Q-12-35 5-31M19-32Q26-30 26-25" fill="none" stroke="#ffe7c6" stroke-width="4"/>
   </g>`;
+
+// 두 손을 동시에 움직이는 시작·아이템 동작.
+function gestureGuide() {
+  const palm = (x, side) => `<g transform="translate(${x} 28) scale(${side} 1)">
+    <path d="M-16 1V-11a4 4 0 0 1 8 0v7l-1-16a4 4 0 0 1 8 0l1 14v-17a4 4 0 0 1 8 0v17l2-12a4 4 0 0 1 8 1L15 1l6-6c5-5 10 0 6 6L17 16Q10 26-4 22Q-17 19-16 1Z"
+      fill="#ffcf9d" stroke="#733d30" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M15 1Q6 4 6 12M-10 3Q-5 1 0 3" fill="none" stroke="#ba714d" stroke-width="2.2" stroke-linecap="round"/>
+  </g>`;
+  const open = palm(18, 1) + palm(80, -1);
+  const closed = fist(23, 28, 1) + fist(75, 28, -1);
+  const pair = hands => `<svg viewBox="0 0 98 56" aria-hidden="true">${hands}</svg>`;
+  const motion = `${pair(closed)}<span>↔</span>${pair(open)}`;
+  return `<div aria-label="양손을 폈다 쥐기 2초 안에 두 번, 시작">
+    ${motion}<b>×2</b>시작</div>
+    <div aria-label="주행 중 양손 펴기 한 번, 아이템 사용">
+    ${motion}<b>×1</b>아이템 사용</div>`;
+}
+
+// 두 주먹의 높이 차이로 조향 자세를 보여준다.
+function steerTip(deg, cls, text) {
+  const rad = deg * Math.PI / 180;
+  const dx = 39 * Math.cos(rad), dy = 39 * Math.sin(rad);
   return `<div class="${cls}"><svg viewBox="0 0 160 134" aria-hidden="true">
     <rect width="160" height="134" fill="#162d44"/>
     <path d="M${80 - dx} ${67 - dy}L${80 + dx} ${67 + dy}" stroke="currentColor" stroke-width="3" stroke-dasharray="5 4"/>
     ${fist(80 - dx, 67 - dy, 1)}${fist(80 + dx, 67 + dy, -1)}
   </svg>${text}</div>`;
 }
+
+// 고정된 항목(기록 모드의 맵, 카메라 2대일 때의 모드)에 붙는 자물쇠
+const LOCK_SVG = (label) => `<svg class="map-lock" viewBox="0 0 24 24" aria-label="${label}">`
+  + '<path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/>'
+  + '<rect x="4" y="11" width="16" height="11" rx="2.5" fill="currentColor"/></svg>';
 
 export class HUD {
   constructor() {
@@ -494,6 +598,9 @@ export class HUD {
 
     // Small map name badge shown during race (top center, below timer)
     this.distEl = el('div', 'hud-dist', this.root);
+    // 화면 위 큰 랩 표시. 1인은 가운데(.solo), 2인은 각자 화면 가운데(.p1/.p2). 완주하면 '완주!'(.done)
+    this.lapBigEls = [0, 1].map((i) => el('div', `hud-lapbig p${i + 1}`, this.root));
+    this._lapBigText = [null, null];
     this.mapBadgeEl = el('div', 'hud-map-badge', this.root);
     this.mapBadgeEl.style.display = 'none';
     this._mapName = '';
@@ -518,6 +625,8 @@ export class HUD {
     this.modeSelectEl = modeSelect;
     el('span', 'arrow', modeSelect).textContent = '◀';
     this.titleModeName = el('span', 'map-name', modeSelect);
+    // 카메라 2대가 연결돼 2인전으로 잠겼을 때만 보이는 자물쇠 (setModeLocked)
+    this.titleModeName.insertAdjacentHTML('afterend', LOCK_SVG('모드 고정'));
     el('span', 'arrow', modeSelect).textContent = '▶';
 
     // 포커스 항목 1 — 맵 선택. A/D로 값 변경.
@@ -530,15 +639,13 @@ export class HUD {
     this.titleMapName = el('span', 'map-name', mapLabel);
     this.titleMapName.textContent = '';
     // 기록 모드처럼 맵이 고정됐을 때만 보이는 자물쇠 (setMapLocked)
-    mapLabel.insertAdjacentHTML('beforeend', '<svg class="map-lock" viewBox="0 0 24 24" aria-label="맵 고정">'
-      + '<path d="M7 11V8a5 5 0 0 1 10 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/>'
-      + '<rect x="4" y="11" width="16" height="11" rx="2.5" fill="currentColor"/></svg>');
+    mapLabel.insertAdjacentHTML('beforeend', LOCK_SVG('맵 고정'));
     const arrowRight = el('span', 'arrow', mapSelect);
     arrowRight.textContent = '▶';
     this.mapDifficultyEl = el('div', 'map-difficulty', this.titleEl);
     this.mapDifficultyEl.textContent = '★☆☆';
-    this.mapHintEl = el('div', 'map-hint', this.titleEl);
-    this.mapHintEl.textContent = '손을 두 번 쥐었다 펴 시작';
+    this.gestureEl = el('div', 'gesture-guide', this.titleEl);
+    this.gestureEl.innerHTML = gestureGuide();
 
     // 손 조향 안내: 양손 높이차로 꺾는다. 처음 하는 사람이 너무 크게 돌리지 않게 적정 각도를 보여준다.
     el('div', 'steer-tip', this.titleEl).innerHTML =
@@ -664,6 +771,25 @@ export class HUD {
     this.timerEl.textContent = fmtTime(raceTime);
     this.distEl.classList.toggle('on', showHudChrome && !!distText);
     this.distEl.textContent = distText || '';
+    this.lapBigEls.forEach((lapEl, i) => {
+      const p = players[i];
+      const on = showHudChrome && !!p && !p.lapText && Number.isFinite(p.totalLaps);
+      lapEl.classList.toggle('on', on);
+      if (!on) {
+        if (this._lapBigText[i] !== null) lapEl.classList.remove('pop');
+        this._lapBigText[i] = null;
+        return;
+      }
+      lapEl.classList.toggle('solo', players.length < 2);
+      lapEl.classList.toggle('done', !!p.finished);
+      const text = p.finished ? '완주!' : `LAP ${Math.min(p.lap, p.totalLaps)}/${p.totalLaps}`;
+      if (text !== this._lapBigText[i]) {
+        lapEl.textContent = text;
+        // 랩이 오르거나 완주한 순간에만 .pop 을 다시 건다(처음 나타날 때는 제외)
+        if (this._lapBigText[i] !== null) { lapEl.classList.remove('pop'); void lapEl.offsetWidth; lapEl.classList.add('pop'); }
+        this._lapBigText[i] = text;
+      }
+    });
     this.mapBadgeEl.style.display = state === 'race' ? 'block' : 'none';
 
     // Layout: split vs single
@@ -827,11 +953,18 @@ export class HUD {
   // label: 타이틀 모드 항목 문구. items: 아이템전이면 아이템 안내 카드를 보여준다.
   setModeInfo({ label, items } = {}) {
     this.titleModeName.textContent = label || '';
+    this.titleModeName.classList.toggle('long', this.titleModeName.textContent.length > 18);
+    this.gestureEl.lastElementChild.hidden = !items;
   }
 
   // 맵 고정 중이면 좌우 화살표 대신 자물쇠를 보여준다.
   setMapLocked(locked) {
     this.mapSelectEl.classList.toggle('locked', locked);
+  }
+
+  // 카메라 2대로 2인전에 잠기면 모드 좌우 화살표 대신 자물쇠를 보여준다.
+  setModeLocked(locked) {
+    this.modeSelectEl.classList.toggle('locked', locked);
   }
 
   setMapInfo({ name, difficulty } = {}) {

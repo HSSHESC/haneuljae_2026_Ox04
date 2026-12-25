@@ -41,7 +41,8 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 HAND_SCRIPT = os.path.join(ROOT, "handsteer", "hand_steering.py")
 RUNTIME_JSON = os.path.join(ROOT, "runtime.json")
 # 리더보드 서버 주소처럼 GitHub에 올리지 않는 값. 형식은 .env.example 참고.
-ENV_PATH = os.path.join(ROOT, ".env")
+# 이 폴더(배포판)의 .env 가 우선이고, 저장소에서 실행하면 저장소 루트의 .env 도 읽는다.
+ENV_PATHS = (os.path.join(ROOT, "..", ".env"), os.path.join(ROOT, ".env"))
 
 
 def load_env(path):
@@ -62,7 +63,7 @@ def load_env(path):
 def write_runtime(hand_on, cameras):
     """게임(camview.js)이 읽어 갈 현재 실행 상태. 손동작이 꺼져 있으면 카메라 칸을 아예 안 띄운다."""
     import json
-    env = load_env(ENV_PATH)
+    env = {k: v for path in ENV_PATHS for k, v in load_env(path).items()}
     data = {"handSteering": bool(hand_on), "cameras": int(cameras), "streamPort": 8090,
             # 리더보드(src/leaderboard.js)가 읽는다. .env 가 없으면 기록 전송만 안 된다.
             "leaderboardUrl": env.get("LEADERBOARD_URL", ""), "leaderboardRev": env.get("LEADERBOARD_REV", "")}

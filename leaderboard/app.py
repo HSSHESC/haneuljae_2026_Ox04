@@ -70,11 +70,16 @@ def _db():
     return con
 
 
+# 기록은 모두 저장하지만, 순위표와 등수는 같은 닉네임 중 가장 좋은 기록 하나만 센다.
+def _agg(order):
+    return "MIN" if order == "ASC" else "MAX"
+
+
 def _top(con, mode, track):
     order = MODES[mode][1]
     rows = con.execute(
-        f"SELECT name, value, created FROM scores WHERE mode=? AND track=?"
-        f" ORDER BY value {order}, created ASC LIMIT ?",
+        f"SELECT name, {_agg(order)}(value) AS best, created FROM scores WHERE mode=? AND track=?"
+        f" GROUP BY name ORDER BY best {order}, created ASC LIMIT ?",
         (mode, track, TOP_N),
     ).fetchall()
     return [{"rank": i + 1, "name": r[0], "value": r[1], "created": r[2]} for i, r in enumerate(rows)]
@@ -124,11 +129,12 @@ def add_score(data):
             )
         better = "<" if order == "ASC" else ">"
         rank = con.execute(
-            f"SELECT COUNT(*) FROM scores WHERE mode=? AND track=? AND value {better} ?",
-            (mode, track, value),
+            f"SELECT COUNT(*) FROM (SELECT name FROM scores WHERE mode=? AND track=? AND name<>?"
+            f" GROUP BY name HAVING {_agg(order)}(value) {better} ?)",
+            (mode, track, name, value),
         ).fetchone()[0] + 1
         total = con.execute(
-            "SELECT COUNT(*) FROM scores WHERE mode=? AND track=?", (mode, track)
+            "SELECT COUNT(DISTINCT name) FROM scores WHERE mode=? AND track=?", (mode, track)
         ).fetchone()[0]
     return {"rank": rank, "total": total}
 

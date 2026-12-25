@@ -8,8 +8,11 @@
 | `app.py` | 서버. 파이썬 표준 라이브러리만 쓴다 (설치할 패키지 없음). 기록은 SQLite 파일 하나 |
 | `board.html` | 순위표 화면. 5초마다 갱신 |
 | `requirements.txt` | Azure App Service 같은 곳에 올릴 때만 필요 (gunicorn) |
+| `leaderboard.conf` | vast.ai 서버의 supervisor 설정 (`/etc/supervisor/conf.d/`에 둔다) |
 
-게임 쪽 코드는 `src/leaderboard.js`이고, 서버 주소는 그 파일 맨 위 `LEADERBOARD_URL` 한 줄이다.
+게임 쪽 코드는 `game/src/leaderboard.js`이고, 서버 주소는 `.env`의 `LEADERBOARD_URL`을 `game/run.py`가 넘겨 준다.
+순위표는 같은 닉네임 중 가장 좋은 기록 하나만 보여 주고 등수도 그렇게 센다. DB에는 모든 기록이 남는다.
+행사 중 기록을 이 컴퓨터에도 계속 저장하려면 `autosave/`를 쓴다.
 
 ## 로컬에서 테스트
 
@@ -17,7 +20,7 @@
 python leaderboard/app.py        # http://localhost:8787 에 순위표, 기록은 leaderboard/scores.db
 ```
 
-로컬 서버로 시험하려면 `.env`의 `LEADERBOARD_URL`을 잠시 `http://localhost:8787`로 바꾸고 `run.py`를 다시 켠다.
+로컬 서버로 시험하려면 `.env`의 `LEADERBOARD_URL`을 잠시 `http://localhost:8787`로 바꾸고 `game/run.py`를 다시 켠다.
 
 ## 설정 (.env)
 
