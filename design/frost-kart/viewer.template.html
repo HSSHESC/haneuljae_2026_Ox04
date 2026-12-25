@@ -1,0 +1,91 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<title>Frost Formula • 한어울 그랑프리</title>
+<style>
+*{box-sizing:border-box}body{height:100vh;margin:0;background:radial-gradient(ellipse at 50% 40%,#314966,#101c30 60%,#080e1a);color:#fff;font-family:Arial,'Malgun Gothic',sans-serif}
+canvas{display:block;position:fixed;inset:0;touch-action:none}
+header,footer{position:fixed;left:4%;right:4%;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;pointer-events:none}header{top:5%}footer{bottom:5%}
+b{font-size:clamp(18px,3vw,38px);letter-spacing:-1px;font-style:italic}strong{color:#ffca70}
+small{display:block;color:#afd0ed;font-size:12px;letter-spacing:2px;margin-top:6px}
+button{cursor:pointer;border:1px solid #62738a;border-radius:9px;background:#12233a;color:white;font: bold 15px 'Malgun Gothic',sans-serif;padding:10px 16px;pointer-events:auto}
+button:hover,button.on{background:#ffce7b;color:#132339}
+#err{position:fixed;top:45%;width:100%;text-align:center}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<canvas></canvas><div id="err">3D 뷰어 로딩 중 · 인터넷 연결이 필요합니다</div>
+<header><div><b>FROST <strong>FORMULA</strong></b><small>HANEOUL GP　 /　 CONCEPT 01</small></div>
+<div id="paint"><button>빨강</button> <button>파랑</button> <button class="on">둘 다</button></div></header>
+<footer><div><button id="back">후면</button> <button id="side">측면</button> <button id="front">전면</button> <button id="boost">부스트</button></div>
+<small>드래그로 회전　·　휠로 확대</small></footer>
+<script type="module">
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const r=new T.WebGLRenderer({canvas:document.querySelector('canvas'),alpha:true,antialias:true});
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(32,1,.05,100);
+const ctl=new OrbitControls(cam,r.domElement);
+ctl.target.set(0,.73,0);ctl.maxPolarAngle=1.56;ctl.enablePan=false;
+scene.add(new T.HemisphereLight(0xffffff,0xb2ceff,1.96));
+for(const [x,y,z,p] of [[4,6,3,2.1],[-4,3,-2,1.5]]){
+ const l=new T.DirectionalLight(0xfff7eb,p);l.position.set(x,y,z);scene.add(l);
+}
+const bytes=Uint8Array.from(atob('GLB_DATA'),a=>a.charCodeAt(0));
+const {scene:model}=await new GLTFLoader().parseAsync(bytes.buffer,'');
+document.getElementById('err').remove();
+const cars=[model,model.clone()],wheels=[],trails=[];
+const shadow=document.createElement('canvas');shadow.width=shadow.height=128;
+const c=shadow.getContext('2d'),grad=c.createRadialGradient(64,64,0,64,64,64);
+grad.addColorStop(0,'#000e');grad.addColorStop(.65,'#0008');grad.addColorStop(1,'#0000');
+c.fillStyle=grad;c.fillRect(0,0,128,128);
+const floor=new T.Mesh(new T.PlaneGeometry(3.9,5),new T.MeshBasicMaterial({map:new T.CanvasTexture(shadow),transparent:true,depthWrite:false}));
+floor.rotation.x=-Math.PI/2;
+for(const [i,car] of cars.entries()){
+ const mat=car.getObjectByName('Chassis').material.clone();
+ mat.map=mat.map.clone();mat.map.offset.y=.5*i;mat.map.anisotropy=4;mat.map.needsUpdate=true;
+ car.traverse(o=>{if(o.isMesh){o.material=mat;if(o.name.includes('wheel'))wheels.push(o)}});
+ car.add(floor.clone());scene.add(car);
+ const geo=new T.BufferGeometry(),v=[],col=[],idx=[];
+ for(const x of [-.252,.252]){
+  for(let j=0;j<=16;j++){
+   const t=j/16,w=.115*(1-t*.85);
+   for(let a=0;a<3;a++){
+    v.push(x+w*(a-1),.42-t*.29,1.4+3.2*t);
+    col.push(...new T.Color(a===1?(i?0x89eaff:0xffb485):(i?0x005aff:0xff133e)).toArray(),(1-t)**1.6);
+   }
+   if(j){const n=v.length/3-6;for(let m=n;m<n+2;m++)idx.push(m,m+1,m+3,m+1,m+4,m+3)}
+  }
+ }
+ geo.setAttribute('position',new T.Float32BufferAttribute(v,3));geo.setAttribute('color',new T.Float32BufferAttribute(col,4));geo.setIndex(idx);
+ const trail=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,side:T.DoubleSide,depthWrite:false}));
+ trail.visible=false;trails.push(trail);car.add(trail);
+}
+let mode=2,angle=.23,elevation=.37,start=-10;
+function render(){r.render(scene,cam)}
+function view(a=angle,e=elevation){
+ angle=a;elevation=e;
+ const d=Math.max(mode===2?8.7:6.6,(mode===2?12:7.9)/cam.aspect);
+ cam.position.set(Math.sin(a)*d,e*d,Math.cos(a)*d);ctl.update();render()
+}
+function layout(m){
+ mode=m;
+ cars.forEach((car,i)=>{car.visible=m===2||i===m;car.position.x=m===2?(i-.5)*3.3:0;car.rotation.y=m===2?(i?-.22:.22):0});
+ document.querySelectorAll('#paint button').forEach((b,i)=>b.classList.toggle('on',i===m));view()
+}
+function resize(){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();r.setSize(innerWidth,innerHeight);view()}
+ctl.addEventListener('change',render);window.onresize=resize;
+document.querySelectorAll('#paint button').forEach((b,i)=>b.onclick=()=>layout(i));
+document.querySelector('#back').onclick=()=>view(0,.32);
+document.querySelector('#side').onclick=()=>{if(mode===2)layout(0);view(1.57,.21)};
+document.querySelector('#front').onclick=()=>view(3.14,.33);
+const btn=document.querySelector('#boost');
+function animate(now){
+ const t=(now-start)/1000;
+ for(const trail of trails){
+  trail.visible=t<2.3;trail.material.opacity=Math.min(1,Math.max(0,(2.3-t)*2));
+  trail.scale.z=Math.max(.01,Math.min(1,t*4));trail.position.z=1.4*(1-trail.scale.z);
+ }
+ for(const wheel of wheels)wheel.rotation.x=-24*t;
+ render();if(t<2.3)requestAnimationFrame(animate);else btn.classList.remove('on')
+}
+btn.onclick=()=>{if(btn.classList.contains('on'))return;btn.classList.add('on');start=performance.now();view(.38,.5);cam.position.multiplyScalar(1.17);ctl.update();requestAnimationFrame(animate)};
+resize();layout(2);
+</script></html>
